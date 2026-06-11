@@ -17,7 +17,7 @@ Critical path: **T1 → T2 → (T3 ∥ contract) → T4 → T5**, then T6/T7/T8 
 - [ ] **Checkpoint B** — full BLE→motor works on hardware; bad input rejected; unit tests pass. **Human review.**
 
 ## Phase 3 — Safety, robustness & persistence
-- [ ] **T6** Failsafe — stop on disconnect; boot-stopped guarantee. *(S, deps: T5)*
+- [x] **T6** Failsafe — command_stop() on disconnect (cancels timer + stops); boot-stopped via command_init→motor_init. 11 ztests green. *(S, deps: T5)*
 - [ ] **T7** Safety limits — max-duty clamp chokepoint; reject out-of-range; document stop semantics. *(S, deps: T5)*
 - [ ] **T8** Persistence — Settings/NVS for duty + max-duty; load at init; safe defaults. *(M, deps: T5)*
 - [ ] **Checkpoint C** — disconnect stops; limits enforced; settings persist. **Ready for review.**

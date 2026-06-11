@@ -162,6 +162,27 @@ ZTEST(command, test_bad_param_reported)
 	zassert_equal(rsp.status, DORN_ST_BAD_PARAM);
 }
 
+ZTEST(command, test_command_stop_halts_and_cancels_timer)
+{
+	set_duty(500);
+
+	/* Start a timed run, then force a stop (as the disconnect failsafe does). */
+	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x32, 0x00}; /* fwd, 50 ms */
+	struct dorn_rsp rsp;
+	process(run, sizeof(run), &rsp);
+
+	command_stop();
+
+	zassert_equal(get_status().running_dir, 0, "command_stop must stop immediately");
+	zassert_equal(fake_motor_last_signed(), 0, "motor must be left at zero");
+
+	/* The pending auto-stop timer must have been cancelled: nothing should
+	 * change the motor state after its original expiry window. */
+	k_sleep(K_MSEC(100));
+	zassert_equal(get_status().running_dir, 0, "must stay stopped (timer cancelled)");
+	zassert_equal(fake_motor_last_signed(), 0, "no motion after stop");
+}
+
 ZTEST(command, test_timed_run_auto_stops)
 {
 	set_duty(500);

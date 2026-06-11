@@ -40,6 +40,12 @@ static void run_timer_expiry(struct k_timer *timer)
 	k_work_submit(&stop_work);
 }
 
+void command_stop(void)
+{
+	k_timer_stop(&run_timer);
+	motor_off();
+}
+
 void command_init(void)
 {
 	configured_duty = 0U;
@@ -97,8 +103,7 @@ static enum dorn_status dispatch(const struct dorn_cmd *cmd)
 		return DORN_ST_OK;
 
 	case DORN_OP_STOP:
-		k_timer_stop(&run_timer);
-		motor_off();
+		command_stop();
 		return DORN_ST_OK;
 
 	case DORN_OP_GET_STATUS:

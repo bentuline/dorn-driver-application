@@ -24,4 +24,10 @@ void command_init(void);
  */
 void command_process(const uint8_t *req, size_t req_len, struct dorn_rsp *rsp);
 
+/*
+ * Immediately stop the motor and cancel any pending timed run. Safe to call
+ * from connection callbacks; used as the BLE-disconnect failsafe.
+ */
+void command_stop(void);
+
 #endif /* DORN_COMMAND_H_ */

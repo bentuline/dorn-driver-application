@@ -122,6 +122,9 @@ static void on_disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	ARG_UNUSED(conn);
 	printk("BLE: disconnected (reason %u)\n", reason);
+
+	/* Failsafe: never leave the motor running without a controlling link. */
+	command_stop();
 }
 
 static struct bt_conn_cb conn_callbacks = {
