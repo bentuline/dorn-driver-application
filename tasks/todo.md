@@ -1,0 +1,32 @@
+# dorn-driver — Task List
+
+BLE-controlled bidirectional DC motor driver (XIAO BLE, Zephyr v4.3.0).
+See [plan.md](plan.md) for full detail, protocol, and acceptance criteria.
+
+Critical path: **T1 → T2 → (T3 ∥ contract) → T4 → T5**, then T6/T7/T8 in parallel.
+
+## Phase 1 — Foundation
+- [ ] **T1** PWM frequency + Kconfig prep — overlay 50 Hz → ~20 kHz; build + DTS verify. *(S, deps: none)*
+- [ ] **T2** Motor driver `motor.{c,h}` — H-bridge sign-magnitude; pure resolver; boot-stopped; self-test. *(M, deps: T1)*
+- [ ] **Checkpoint A** — builds (xiao_ble + native_sim); resolver tests pass; manual fwd/rev/stop. **Human review.**
+
+## Phase 2 — Core BLE→motor path
+- [ ] **T3** Binary protocol codec `protocol.{c,h}` — decode/encode all opcodes; ztest on native_sim. *(M, deps: T2)*
+- [ ] **T4** Command dispatch `command.{c,h}` — cmd → motor; RUN auto-stop (workqueue); status; MOVE_DISTANCE→NOT_SUPPORTED. *(M, deps: T2,T3)*
+- [ ] **T5** Wire dispatch into GATT — replace echo stub; decode→dispatch→notify; real RSP. *(S–M, deps: T4)*
+- [ ] **Checkpoint B** — full BLE→motor works on hardware; bad input rejected; unit tests pass. **Human review.**
+
+## Phase 3 — Safety, robustness & persistence
+- [ ] **T6** Failsafe — stop on disconnect; boot-stopped guarantee. *(S, deps: T5)*
+- [ ] **T7** Safety limits — max-duty clamp chokepoint; reject out-of-range; document stop semantics. *(S, deps: T5)*
+- [ ] **T8** Persistence — Settings/NVS for duty + max-duty; load at init; safe defaults. *(M, deps: T5)*
+- [ ] **Checkpoint C** — disconnect stops; limits enforced; settings persist. **Ready for review.**
+
+## Phase 4 — DEFERRED (roadmap)
+- [ ] **T9** Encoder feedback + closed-loop MOVE_DISTANCE — needs encoder type/CPR + control strategy. *(not scheduled)*
+
+## Open questions blocking nothing yet (confirm before/at the relevant task)
+- [ ] Stop = coast vs brake? (default: coast)
+- [ ] H-bridge IC (DRV8833/TB6612-class assumed) — affects brake encoding
+- [ ] Duty units on the wire: per-mille (assumed) vs percent
+- [ ] Encoder type + counts-per-rev (for T9)
