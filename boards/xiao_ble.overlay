@@ -6,16 +6,20 @@
  * - Two PWM outputs enabled
  *
  * This overlay:
- * - Routes PWM0 OUT0 to D0 (P0.02)
- * - Routes PWM0 OUT1 to D1 (P0.03)
+ * - Routes PWM0 OUT0 to D0 (P0.02)  -> H-bridge IN1
+ * - Routes PWM0 OUT1 to D1 (P0.03)  -> H-bridge IN2
  * - Exposes two PWM channels via the standard "pwm-leds" binding
+ *
+ * Period: 20 kHz (50 us). This is a DC-motor drive frequency (above the
+ * audible range, fine duty resolution) -- not the 50 Hz servo period the
+ * scaffold started with.
  */
 
 / {
 	pwmleds {
 		/* Keep the existing node; add a second channel. */
 		pwm_led1: pwm_led_1 {
-			pwms = <&pwm0 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			pwms = <&pwm0 1 PWM_KHZ(20) PWM_POLARITY_NORMAL>;
 		};
 	};
 
@@ -26,7 +30,7 @@
 
 /* Ensure PWM0 channel 0 is treated as a normal (non-inverted) output. */
 &pwm_led0 {
-	pwms = <&pwm0 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+	pwms = <&pwm0 0 PWM_KHZ(20) PWM_POLARITY_NORMAL>;
 };
 
 /* Re-route PWM0 outputs to XIAO D0/D1. */
