@@ -1,0 +1,6 @@
+tests:
+  dorn.protocol:
+    platform_allow:
+      - native_sim
+    tags:
+      - protocol

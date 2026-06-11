@@ -11,7 +11,7 @@ Critical path: **T1 → T2 → (T3 ∥ contract) → T4 → T5**, then T6/T7/T8 
 - [ ] **Checkpoint A** — builds (xiao_ble + native_sim); resolver tests pass; manual fwd/rev/stop. **Human review.**
 
 ## Phase 2 — Core BLE→motor path
-- [ ] **T3** Binary protocol codec `protocol.{c,h}` — decode/encode all opcodes; ztest on native_sim. *(M, deps: T2)*
+- [x] **T3** Binary protocol codec `protocol.{c,h}` — decode/encode all opcodes; length+range validation. 18 ztests green on native_sim. *(M, deps: T2)*
 - [ ] **T4** Command dispatch `command.{c,h}` — cmd → motor; RUN auto-stop (workqueue); status; MOVE_DISTANCE→NOT_SUPPORTED. *(M, deps: T2,T3)*
 - [ ] **T5** Wire dispatch into GATT — replace echo stub; decode→dispatch→notify; real RSP. *(S–M, deps: T4)*
 - [ ] **Checkpoint B** — full BLE→motor works on hardware; bad input rejected; unit tests pass. **Human review.**
