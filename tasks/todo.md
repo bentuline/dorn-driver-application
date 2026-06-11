@@ -7,7 +7,7 @@ Critical path: **T1 → T2 → (T3 ∥ contract) → T4 → T5**, then T6/T7/T8 
 
 ## Phase 1 — Foundation
 - [x] **T1** PWM frequency + Kconfig prep — overlay 50 Hz → 20 kHz; build + DTS verified (50000 ns). *(S, deps: none)*
-- [ ] **T2** Motor driver `motor.{c,h}` — H-bridge sign-magnitude; pure resolver; boot-stopped; self-test. *(M, deps: T1)*
+- [x] **T2** Motor driver `motor.{c,h}` + pure `motor_logic` resolver; boot-stopped; shoot-through-safe apply order. 6 ztests green on native_sim. *(M, deps: T1)*
 - [ ] **Checkpoint A** — builds (xiao_ble + native_sim); resolver tests pass; manual fwd/rev/stop. **Human review.**
 
 ## Phase 2 — Core BLE→motor path
