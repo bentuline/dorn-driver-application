@@ -16,6 +16,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "command.h"
+#include "protocol.h"
+
 /*
  * Custom GATT service:
  * - Command characteristic: Write + Notify
@@ -33,9 +36,6 @@
 static struct bt_uuid_128 dorn_service_uuid = BT_UUID_INIT_128(BT_UUID_DORN_SERVICE_VAL);
 static struct bt_uuid_128 dorn_cmd_uuid = BT_UUID_INIT_128(BT_UUID_DORN_CMD_VAL);
 static struct bt_uuid_128 dorn_rsp_uuid = BT_UUID_INIT_128(BT_UUID_DORN_RSP_VAL);
-
-static uint8_t cmd_buf[64];
-static size_t cmd_len;
 
 static uint8_t rsp_buf[64] = "READY";
 static size_t rsp_len = 5;
@@ -88,23 +88,22 @@ static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
 	}
 
-	if (len > sizeof(cmd_buf)) {
-		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	/* Decode + execute the command; serialise the response for clients. */
+	struct dorn_rsp rsp;
+	command_process(buf, len, &rsp);
+
+	size_t out_len = 0;
+	int err = protocol_encode_response(&rsp, rsp_buf, sizeof(rsp_buf), &out_len);
+
+	if (err) {
+		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
 	}
+	rsp_len = out_len;
 
-	memcpy(cmd_buf, buf, len);
-	cmd_len = len;
-
-	printk("BLE: cmd write (%u bytes)\n", len);
-
-	/* Example "protocol": respond with "OK" (or customize as needed). */
-	rsp_len = (size_t)snprintf((char *)rsp_buf, sizeof(rsp_buf), "OK (%u)", len);
+	printk("BLE: cmd op=0x%02x (%u bytes) -> status=0x%02x\n", rsp.opcode, len, rsp.status);
 
 	/* Notify subscribers of the new response value. */
 	(void)bt_gatt_notify(NULL, &dorn_svc.attrs[DORN_ATTR_RSP_VAL], rsp_buf, rsp_len);
-
-	/* Optional: also notify on the command characteristic (echo). */
-	(void)bt_gatt_notify(NULL, &dorn_svc.attrs[DORN_ATTR_CMD_VAL], cmd_buf, cmd_len);
 
 	return len;
 }
@@ -135,6 +134,9 @@ int main(void)
 	int err;
 
 	printk("dorn-driver-application: booted\n");
+
+	/* Bring up the motor (stopped) and command dispatch before advertising. */
+	command_init();
 
 	bt_conn_cb_register(&conn_callbacks);
 
