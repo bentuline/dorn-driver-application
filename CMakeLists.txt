@@ -5,6 +5,7 @@ project(dorn_driver_application)
 
 target_sources(app PRIVATE
 	src/main.c
+	src/command.c
 	src/motor.c
 	src/motor_logic.c
 	src/protocol.c
