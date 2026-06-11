@@ -10,6 +10,9 @@
 static const struct pwm_dt_spec in1 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led0));
 static const struct pwm_dt_spec in2 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led1));
 
+/* Configurable safety cap on duty magnitude; defaults to full scale. */
+static uint16_t motor_max = MOTOR_DUTY_MAX;
+
 /* per-mille (0..MOTOR_DUTY_MAX) -> pulse width in ns for a given channel. */
 static uint32_t permille_to_pulse(const struct pwm_dt_spec *spec, uint16_t permille)
 {
@@ -42,6 +45,8 @@ static int apply(struct motor_outputs o)
 
 int motor_init(void)
 {
+	motor_max = MOTOR_DUTY_MAX;
+
 	if (!pwm_is_ready_dt(&in1) || !pwm_is_ready_dt(&in2)) {
 		return -ENODEV;
 	}
@@ -52,10 +57,20 @@ int motor_init(void)
 
 int motor_set(int32_t signed_permille)
 {
-	return apply(motor_resolve(signed_permille, MOTOR_DUTY_MAX));
+	return apply(motor_resolve(signed_permille, motor_max));
 }
 
 int motor_stop(void)
 {
-	return apply(motor_resolve(0, MOTOR_DUTY_MAX));
+	return apply(motor_resolve(0, motor_max));
+}
+
+void motor_set_max_duty(uint16_t max_permille)
+{
+	motor_max = (max_permille > MOTOR_DUTY_MAX) ? MOTOR_DUTY_MAX : max_permille;
+}
+
+uint16_t motor_get_max_duty(void)
+{
+	return motor_max;
 }

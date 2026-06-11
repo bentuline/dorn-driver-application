@@ -7,9 +7,9 @@
 #include "protocol.h"
 
 /* Runtime/config state. configured_duty defaults to 0 (safe: no motion until
- * the speed is set); max_duty defaults to full scale. */
+ * the speed is set). The duty cap lives in the motor layer (single source of
+ * truth); we read it via motor_get_max_duty(). */
 static uint16_t configured_duty;
-static uint16_t max_duty = MOTOR_DUTY_MAX;
 static int8_t current_dir; /* -1 reverse, 0 stopped, +1 forward */
 
 /* Timed RUN auto-stop. The timer fires in ISR/clock context, so the actual
@@ -19,13 +19,22 @@ static struct k_work stop_work;
 
 static uint16_t effective_duty(void)
 {
-	return MIN(configured_duty, max_duty);
+	return MIN(configured_duty, motor_get_max_duty());
 }
 
 static void motor_off(void)
 {
 	(void)motor_stop();
 	current_dir = 0;
+}
+
+/* Re-issue the current setpoint (e.g. after the duty cap changes) so a running
+ * motor immediately reflects the new effective duty. No-op when stopped. */
+static void apply_setpoint(void)
+{
+	if (current_dir != 0) {
+		(void)motor_set((int32_t)effective_duty() * current_dir);
+	}
 }
 
 static void stop_work_handler(struct k_work *work)
@@ -49,7 +58,6 @@ void command_stop(void)
 void command_init(void)
 {
 	configured_duty = 0U;
-	max_duty = MOTOR_DUTY_MAX;
 	current_dir = 0;
 
 	k_timer_init(&run_timer, run_timer_expiry, NULL);
@@ -63,7 +71,7 @@ static void fill_status(struct dorn_status_snapshot *s)
 	s->running_dir = current_dir;
 	s->current_duty = (current_dir != 0) ? effective_duty() : 0U;
 	s->configured_duty = configured_duty;
-	s->max_duty = max_duty;
+	s->max_duty = motor_get_max_duty();
 	s->fault_flags = 0U;
 }
 
@@ -95,7 +103,8 @@ static enum dorn_status dispatch(const struct dorn_cmd *cmd)
 		return DORN_ST_OK;
 
 	case DORN_OP_SET_MAX_DUTY:
-		max_duty = cmd->set_max_duty.max_permille;
+		motor_set_max_duty(cmd->set_max_duty.max_permille);
+		apply_setpoint(); /* re-clamp a running motor immediately */
 		return DORN_ST_OK;
 
 	case DORN_OP_RUN:

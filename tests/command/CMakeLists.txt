@@ -9,6 +9,7 @@ target_sources(app PRIVATE
 	src/fake_motor.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../../src/command.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../../src/protocol.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/motor_logic.c
 )
 target_include_directories(app PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}

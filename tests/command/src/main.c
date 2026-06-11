@@ -123,6 +123,24 @@ ZTEST(command, test_run_magnitude_clamped_by_max_duty)
 	zassert_equal(get_status().current_duty, 300);
 }
 
+ZTEST(command, test_set_max_duty_reclamps_running_motor)
+{
+	set_duty(800);
+
+	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x00, 0x00}; /* fwd, until STOP */
+	struct dorn_rsp rsp;
+	process(run, sizeof(run), &rsp);
+	zassert_equal(fake_motor_last_signed(), 800, "running at configured duty");
+
+	/* Lower the cap below the current duty while running: it must re-clamp now. */
+	const uint8_t set_max[] = {DORN_OP_SET_MAX_DUTY, 0xC8, 0x00}; /* 200 */
+	process(set_max, sizeof(set_max), &rsp);
+	zassert_equal(rsp.status, DORN_ST_OK);
+
+	zassert_equal(fake_motor_last_signed(), 200, "running motor must re-clamp immediately");
+	zassert_equal(get_status().current_duty, 200);
+}
+
 ZTEST(command, test_get_status_reports_config)
 {
 	set_duty(750);
