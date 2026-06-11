@@ -19,7 +19,7 @@ Critical path: **T1 → T2 → (T3 ∥ contract) → T4 → T5**, then T6/T7/T8 
 ## Phase 3 — Safety, robustness & persistence
 - [x] **T6** Failsafe — command_stop() on disconnect (cancels timer + stops); boot-stopped via command_init→motor_init. 11 ztests green. *(S, deps: T5)*
 - [x] **T7** Safety limits — configurable max-duty chokepoint inside motor_set (single source of truth); SET_MAX_DUTY re-clamps running motor; coast stop documented; out-of-range rejected (T3). 12 ztests green. *(S, deps: T5)*
-- [ ] **T8** Persistence — Settings/NVS for duty + max-duty; load at init; safe defaults. *(M, deps: T5)*
+- [x] **T8** Persistence — Settings/NVS ("dorn" subtree) for duty + max-duty; load over safe defaults at init; persist on SET_DUTY/SET_MAX_DUTY. Guarded by CONFIG_SETTINGS (host tests unaffected, 12 green). xiao_ble links NVS backend on storage_partition. *(M, deps: T5)* — on-device reboot check pending.
 - [ ] **Checkpoint C** — disconnect stops; limits enforced; settings persist. **Ready for review.**
 
 ## Phase 4 — DEFERRED (roadmap)

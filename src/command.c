@@ -1,5 +1,11 @@
+#include <errno.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
+
+#if defined(CONFIG_SETTINGS)
+#include <zephyr/settings/settings.h>
+#endif
 
 #include "command.h"
 #include "motor.h"
@@ -11,6 +17,63 @@
  * truth); we read it via motor_get_max_duty(). */
 static uint16_t configured_duty;
 static int8_t current_dir; /* -1 reverse, 0 stopped, +1 forward */
+
+/*
+ * Persistence (settings/NVS). Configured duty and max-duty are stored under
+ * the "dorn" subtree and reloaded at init. Compiled out when CONFIG_SETTINGS
+ * is absent (e.g. host unit tests), leaving behavior otherwise identical.
+ */
+#if defined(CONFIG_SETTINGS)
+static int dorn_settings_set(const char *name, size_t len, settings_read_cb read_cb,
+			     void *cb_arg)
+{
+	const char *next;
+	uint16_t value;
+
+	if (settings_name_steq(name, "duty", &next) && next == NULL) {
+		if (len != sizeof(value)) {
+			return -EINVAL;
+		}
+		if (read_cb(cb_arg, &value, sizeof(value)) < 0) {
+			return -EIO;
+		}
+		if (value <= MOTOR_DUTY_MAX) {
+			configured_duty = value;
+		}
+		return 0;
+	}
+
+	if (settings_name_steq(name, "max", &next) && next == NULL) {
+		if (len != sizeof(value)) {
+			return -EINVAL;
+		}
+		if (read_cb(cb_arg, &value, sizeof(value)) < 0) {
+			return -EIO;
+		}
+		motor_set_max_duty(value);
+		return 0;
+	}
+
+	return -ENOENT;
+}
+
+SETTINGS_STATIC_HANDLER_DEFINE(dorn, "dorn", NULL, dorn_settings_set, NULL, NULL);
+
+static void persist_duty(void)
+{
+	(void)settings_save_one("dorn/duty", &configured_duty, sizeof(configured_duty));
+}
+
+static void persist_max(void)
+{
+	uint16_t value = motor_get_max_duty();
+
+	(void)settings_save_one("dorn/max", &value, sizeof(value));
+}
+#else
+static inline void persist_duty(void) {}
+static inline void persist_max(void) {}
+#endif /* CONFIG_SETTINGS */
 
 /* Timed RUN auto-stop. The timer fires in ISR/clock context, so the actual
  * stop is deferred to the system workqueue (cannot drive PWM from an ISR). */
@@ -64,6 +127,13 @@ void command_init(void)
 	k_work_init(&stop_work, stop_work_handler);
 
 	(void)motor_init();
+
+#if defined(CONFIG_SETTINGS)
+	/* Restore persisted duty/max over the safe defaults set above. */
+	if (settings_subsys_init() == 0) {
+		(void)settings_load_subtree("dorn");
+	}
+#endif
 }
 
 static void fill_status(struct dorn_status_snapshot *s)
@@ -100,11 +170,13 @@ static enum dorn_status dispatch(const struct dorn_cmd *cmd)
 	switch (cmd->opcode) {
 	case DORN_OP_SET_DUTY:
 		configured_duty = cmd->set_duty.duty_permille;
+		persist_duty();
 		return DORN_ST_OK;
 
 	case DORN_OP_SET_MAX_DUTY:
 		motor_set_max_duty(cmd->set_max_duty.max_permille);
 		apply_setpoint(); /* re-clamp a running motor immediately */
+		persist_max();
 		return DORN_ST_OK;
 
 	case DORN_OP_RUN:
