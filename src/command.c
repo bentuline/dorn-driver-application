@@ -1,4 +1,7 @@
-#include <errno.h>
+/**
+ * @file command.c
+ * @brief Implementation of dorn command dispatch.
+ */
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
@@ -12,212 +15,312 @@
 #include "motor_logic.h"
 #include "protocol.h"
 
-/* Runtime/config state. configured_duty defaults to 0 (safe: no motion until
- * the speed is set). The duty cap lives in the motor layer (single source of
- * truth); we read it via motor_get_max_duty(). */
-static uint16_t configured_duty;
-static int8_t current_dir; /* -1 reverse, 0 stopped, +1 forward */
+/** @brief Default configured duty: 0 (no motion until a speed is set). */
+#define COMMAND_DEFAULT_DUTY_PERMILLE 0U
 
-/*
- * Persistence (settings/NVS). Configured duty and max-duty are stored under
- * the "dorn" subtree and reloaded at init. Compiled out when CONFIG_SETTINGS
- * is absent (e.g. host unit tests), leaving behavior otherwise identical.
+/** @brief Direction value representing a stopped motor. */
+#define COMMAND_DIRECTION_STOPPED 0
+
+/** @brief Settings subtree and keys for persisted configuration. */
+#define COMMAND_SETTINGS_SUBTREE   "dorn"
+#define COMMAND_SETTINGS_LEAF_DUTY "duty"
+#define COMMAND_SETTINGS_LEAF_MAX  "max"
+#define COMMAND_SETTINGS_KEY_DUTY  COMMAND_SETTINGS_SUBTREE "/" COMMAND_SETTINGS_LEAF_DUTY
+#define COMMAND_SETTINGS_KEY_MAX   COMMAND_SETTINGS_SUBTREE "/" COMMAND_SETTINGS_LEAF_MAX
+
+/** @brief Configured speed in per-mille. Modified only via dispatch. */
+static uint16_t _configuredDutyPermille = COMMAND_DEFAULT_DUTY_PERMILLE;
+
+/** @brief Current applied direction: -1 reverse, 0 stopped, +1 forward. */
+static int8_t _currentDir = COMMAND_DIRECTION_STOPPED;
+
+/** @brief Timer that auto-stops a timed RUN. */
+static struct k_timer _runTimer;
+
+/** @brief Deferred work that performs the auto-stop off the timer ISR. */
+static struct k_work _stopWork;
+
+/**
+ * @brief Compute the duty actually applied: configured, capped by the motor max.
+ * @return uint16_t The effective duty in per-mille.
  */
-#if defined(CONFIG_SETTINGS)
-static int dorn_settings_set(const char *name, size_t len, settings_read_cb read_cb,
-			     void *cb_arg)
+static uint16_t Command_EffectiveDuty(void)
 {
-	const char *next;
-	uint16_t value;
+	return MIN(_configuredDutyPermille, Motor_GetMaxDuty());
+}
 
-	if (settings_name_steq(name, "duty", &next) && next == NULL) {
-		if (len != sizeof(value)) {
+/**
+ * @brief Stop the motor and mark the state stopped.
+ * @return Error_None on success, otherwise a motor error.
+ */
+static Error Command_MotorOff(void)
+{
+	Error error = Motor_Stop();
+
+	_currentDir = COMMAND_DIRECTION_STOPPED;
+	return error;
+}
+
+/**
+ * @brief Re-issue the current setpoint so a running motor reflects new limits.
+ * @return Error_None on success or when stopped, otherwise a motor error.
+ */
+static Error Command_ApplySetpoint(void)
+{
+	if (_currentDir == COMMAND_DIRECTION_STOPPED) {
+		return Error_None;
+	}
+
+	return Motor_Set((int32_t)Command_EffectiveDuty() * _currentDir);
+}
+
+/**
+ * @brief Work handler that stops the motor when a timed run expires.
+ * @param work The work item (unused).
+ */
+static void Command_StopWorkHandler(struct k_work *work)
+{
+	(void)work;
+	(void)Command_MotorOff();
+}
+
+/**
+ * @brief Timer expiry callback; defers the stop to the system workqueue.
+ * @param timer The expired timer (unused).
+ */
+static void Command_RunTimerExpiry(struct k_timer *timer)
+{
+	(void)timer;
+	(void)k_work_submit(&_stopWork);
+}
+
+/**
+ * @brief Fill a status snapshot from the current dispatch/motor state.
+ * @param snapshot Destination snapshot (must not be NULL).
+ */
+static void Command_FillStatus(DornStatusSnapshot *snapshot)
+{
+	snapshot->runningDir = _currentDir;
+	snapshot->currentDuty =
+		(_currentDir != COMMAND_DIRECTION_STOPPED) ? Command_EffectiveDuty() : 0U;
+	snapshot->configuredDuty = _configuredDutyPermille;
+	snapshot->maxDuty = Motor_GetMaxDuty();
+	snapshot->faultFlags = 0U;
+}
+
+/**
+ * @brief Execute a RUN command (set direction/duty, schedule auto-stop).
+ * @param command The decoded RUN command (must not be NULL).
+ * @return Error_None on success, otherwise a motor error.
+ */
+static Error Command_DoRun(const DornCommand *command)
+{
+	/* Cancel any pending timed auto-stop before changing state. */
+	k_timer_stop(&_runTimer);
+
+	if (command->run.dir == COMMAND_DIRECTION_STOPPED) {
+		return Command_MotorOff();
+	}
+
+	Error error = Motor_Set((int32_t)Command_EffectiveDuty() * command->run.dir);
+
+	if (error != Error_None) {
+		return error;
+	}
+
+	_currentDir = command->run.dir;
+
+	if (command->run.durationMs > 0U) {
+		k_timer_start(&_runTimer, K_MSEC(command->run.durationMs), K_NO_WAIT);
+	}
+
+	return Error_None;
+}
+
+/**
+ * @brief Persist the configured duty. Best-effort: persistence failure is
+ * non-fatal to the active session. No-op without CONFIG_SETTINGS.
+ */
+static void Command_PersistDuty(void)
+{
+#if defined(CONFIG_SETTINGS)
+	(void)settings_save_one(COMMAND_SETTINGS_KEY_DUTY, &_configuredDutyPermille,
+				sizeof(_configuredDutyPermille));
+#endif
+}
+
+/**
+ * @brief Persist the max duty. Best-effort. No-op without CONFIG_SETTINGS.
+ */
+static void Command_PersistMax(void)
+{
+#if defined(CONFIG_SETTINGS)
+	uint16_t value = Motor_GetMaxDuty();
+
+	(void)settings_save_one(COMMAND_SETTINGS_KEY_MAX, &value, sizeof(value));
+#endif
+}
+
+#if defined(CONFIG_SETTINGS)
+/**
+ * @brief Settings load callback for the "dorn" subtree.
+ * @param key Leaf key name relative to the subtree.
+ * @param length Stored value length in bytes.
+ * @param readCb Callback used to read the stored value.
+ * @param cbArg Opaque argument for @p readCb.
+ * @return 0 on success, or a negative errno on failure.
+ */
+static int Command_SettingsSet(const char *key,
+	size_t length,
+	settings_read_cb readCb,
+	void *cbArg)
+{
+	const char *next = NULL;
+	uint16_t value = 0U;
+
+	if (settings_name_steq(key, COMMAND_SETTINGS_LEAF_DUTY, &next) && next == NULL) {
+		if (length != sizeof(value)) {
 			return -EINVAL;
 		}
-		if (read_cb(cb_arg, &value, sizeof(value)) < 0) {
+
+		if (readCb(cbArg, &value, sizeof(value)) < 0) {
 			return -EIO;
 		}
-		if (value <= MOTOR_DUTY_MAX) {
-			configured_duty = value;
+
+		if (value <= MOTOR_DUTY_MAX_PERMILLE) {
+			_configuredDutyPermille = value;
 		}
+
 		return 0;
 	}
 
-	if (settings_name_steq(name, "max", &next) && next == NULL) {
-		if (len != sizeof(value)) {
+	if (settings_name_steq(key, COMMAND_SETTINGS_LEAF_MAX, &next) && next == NULL) {
+		if (length != sizeof(value)) {
 			return -EINVAL;
 		}
-		if (read_cb(cb_arg, &value, sizeof(value)) < 0) {
+
+		if (readCb(cbArg, &value, sizeof(value)) < 0) {
 			return -EIO;
 		}
-		motor_set_max_duty(value);
+
+		Motor_SetMaxDuty(value);
 		return 0;
 	}
 
 	return -ENOENT;
 }
 
-SETTINGS_STATIC_HANDLER_DEFINE(dorn, "dorn", NULL, dorn_settings_set, NULL, NULL);
-
-static void persist_duty(void)
-{
-	(void)settings_save_one("dorn/duty", &configured_duty, sizeof(configured_duty));
-}
-
-static void persist_max(void)
-{
-	uint16_t value = motor_get_max_duty();
-
-	(void)settings_save_one("dorn/max", &value, sizeof(value));
-}
-#else
-static inline void persist_duty(void) {}
-static inline void persist_max(void) {}
+SETTINGS_STATIC_HANDLER_DEFINE(dorn, COMMAND_SETTINGS_SUBTREE, NULL, Command_SettingsSet, NULL,
+			       NULL);
 #endif /* CONFIG_SETTINGS */
 
-/* Timed RUN auto-stop. The timer fires in ISR/clock context, so the actual
- * stop is deferred to the system workqueue (cannot drive PWM from an ISR). */
-static struct k_timer run_timer;
-static struct k_work stop_work;
-
-static uint16_t effective_duty(void)
+/**
+ * @brief Dispatch a decoded command to the motor and report a wire status.
+ * @param command The decoded command (must not be NULL).
+ * @return DornStatus The wire status for the response.
+ */
+static DornStatus Command_Dispatch(const DornCommand *command)
 {
-	return MIN(configured_duty, motor_get_max_duty());
-}
+	switch (command->opcode) {
 
-static void motor_off(void)
-{
-	(void)motor_stop();
-	current_dir = 0;
-}
+	case DornOpcode_SetDuty:
+	{
+		_configuredDutyPermille = command->setDuty.dutyPermille;
+		Command_PersistDuty();
+		return DornStatus_Ok;
+	}
 
-/* Re-issue the current setpoint (e.g. after the duty cap changes) so a running
- * motor immediately reflects the new effective duty. No-op when stopped. */
-static void apply_setpoint(void)
-{
-	if (current_dir != 0) {
-		(void)motor_set((int32_t)effective_duty() * current_dir);
+	case DornOpcode_SetMaxDuty:
+	{
+		Motor_SetMaxDuty(command->setMaxDuty.maxPermille);
+
+		Error error = Command_ApplySetpoint(); /* re-clamp a running motor now */
+
+		Command_PersistMax();
+		return (error == Error_None) ? DornStatus_Ok : DornStatus_Fault;
+	}
+
+	case DornOpcode_Run:
+	{
+		Error error = Command_DoRun(command);
+
+		return (error == Error_None) ? DornStatus_Ok : DornStatus_Fault;
+	}
+
+	case DornOpcode_Stop:
+	{
+		k_timer_stop(&_runTimer);
+
+		Error error = Command_MotorOff();
+
+		return (error == Error_None) ? DornStatus_Ok : DornStatus_Fault;
+	}
+
+	case DornOpcode_GetStatus:
+		return DornStatus_Ok;
+
+	case DornOpcode_MoveDistance:
+		/* Reserved: requires encoder feedback (not yet implemented). */
+		return DornStatus_NotSupported;
+
+	default:
+		return DornStatus_BadOpcode;
 	}
 }
 
-static void stop_work_handler(struct k_work *work)
+Error Command_Stop(void)
 {
-	ARG_UNUSED(work);
-	motor_off();
+	k_timer_stop(&_runTimer);
+	return Command_MotorOff();
 }
 
-static void run_timer_expiry(struct k_timer *timer)
+Error Command_Initialize(void)
 {
-	ARG_UNUSED(timer);
-	k_work_submit(&stop_work);
-}
+	_configuredDutyPermille = COMMAND_DEFAULT_DUTY_PERMILLE;
+	_currentDir = COMMAND_DIRECTION_STOPPED;
 
-void command_stop(void)
-{
-	k_timer_stop(&run_timer);
-	motor_off();
-}
+	k_timer_init(&_runTimer, Command_RunTimerExpiry, NULL);
+	k_work_init(&_stopWork, Command_StopWorkHandler);
 
-void command_init(void)
-{
-	configured_duty = 0U;
-	current_dir = 0;
-
-	k_timer_init(&run_timer, run_timer_expiry, NULL);
-	k_work_init(&stop_work, stop_work_handler);
-
-	(void)motor_init();
+	Error error = Motor_Initialize();
 
 #if defined(CONFIG_SETTINGS)
 	/* Restore persisted duty/max over the safe defaults set above. */
 	if (settings_subsys_init() == 0) {
-		(void)settings_load_subtree("dorn");
+		(void)settings_load_subtree(COMMAND_SETTINGS_SUBTREE);
 	}
 #endif
+
+	return error;
 }
 
-static void fill_status(struct dorn_status_snapshot *s)
+Error Command_Process(const uint8_t *request,
+	size_t requestLength,
+	DornResponse *response)
 {
-	s->running_dir = current_dir;
-	s->current_duty = (current_dir != 0) ? effective_duty() : 0U;
-	s->configured_duty = configured_duty;
-	s->max_duty = motor_get_max_duty();
-	s->fault_flags = 0U;
-}
-
-static void do_run(const struct dorn_cmd *cmd)
-{
-	/* Cancel any pending timed auto-stop before changing state. */
-	k_timer_stop(&run_timer);
-
-	if (cmd->run.dir == 0) {
-		motor_off();
-		return;
+	if (response == NULL) {
+		return Error_BadParameter;
 	}
 
-	int32_t signed_duty = (int32_t)effective_duty() * cmd->run.dir;
+	DornCommand command = {0};
 
-	(void)motor_set(signed_duty);
-	current_dir = cmd->run.dir;
+	response->hasSnapshot = false;
+	response->opcode = (request != NULL && requestLength >= 1U) ? request[0] : 0U;
 
-	if (cmd->run.duration_ms > 0U) {
-		k_timer_start(&run_timer, K_MSEC(cmd->run.duration_ms), K_NO_WAIT);
-	}
-}
+	DornStatus decodeStatus = Protocol_Decode(request, requestLength, &command);
 
-static enum dorn_status dispatch(const struct dorn_cmd *cmd)
-{
-	switch (cmd->opcode) {
-	case DORN_OP_SET_DUTY:
-		configured_duty = cmd->set_duty.duty_permille;
-		persist_duty();
-		return DORN_ST_OK;
-
-	case DORN_OP_SET_MAX_DUTY:
-		motor_set_max_duty(cmd->set_max_duty.max_permille);
-		apply_setpoint(); /* re-clamp a running motor immediately */
-		persist_max();
-		return DORN_ST_OK;
-
-	case DORN_OP_RUN:
-		do_run(cmd);
-		return DORN_ST_OK;
-
-	case DORN_OP_STOP:
-		command_stop();
-		return DORN_ST_OK;
-
-	case DORN_OP_GET_STATUS:
-		return DORN_ST_OK;
-
-	case DORN_OP_MOVE_DISTANCE:
-		/* Reserved: requires encoder feedback (not yet implemented). */
-		return DORN_ST_NOT_SUPPORTED;
-
-	default:
-		return DORN_ST_BAD_OPCODE;
-	}
-}
-
-void command_process(const uint8_t *req, size_t req_len, struct dorn_rsp *rsp)
-{
-	struct dorn_cmd cmd = {0};
-
-	rsp->has_snapshot = false;
-	rsp->opcode = (req != NULL && req_len >= 1U) ? req[0] : 0U;
-
-	enum dorn_status decode_st = protocol_decode(req, req_len, &cmd);
-
-	if (decode_st != DORN_ST_OK) {
-		rsp->status = decode_st;
-		return;
+	if (decodeStatus != DornStatus_Ok) {
+		response->status = decodeStatus;
+		return Error_None;
 	}
 
-	rsp->opcode = cmd.opcode;
-	rsp->status = dispatch(&cmd);
+	response->opcode = command.opcode;
+	response->status = Command_Dispatch(&command);
 
-	if (cmd.opcode == DORN_OP_GET_STATUS && rsp->status == DORN_ST_OK) {
-		rsp->has_snapshot = true;
-		fill_status(&rsp->snapshot);
+	if (command.opcode == DornOpcode_GetStatus && response->status == DornStatus_Ok) {
+		response->hasSnapshot = true;
+		Command_FillStatus(&response->snapshot);
 	}
+
+	return Error_None;
 }

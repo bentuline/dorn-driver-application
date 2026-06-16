@@ -1,5 +1,6 @@
-/*
- * dorn binary command protocol (pure codec).
+/**
+ * @file protocol.h
+ * @brief dorn binary command protocol (pure codec).
  *
  * Wire format (little-endian):
  *   Request : [opcode][payload...]
@@ -7,87 +8,109 @@
  *
  * This unit only encodes/decodes bytes and validates lengths/ranges; it has no
  * hardware dependencies and is unit-tested on native_sim. Deciding what an
- * action *does* (and whether it is supported) belongs to the command layer.
+ * action does (and whether it is supported) belongs to the command layer.
  */
 
-#ifndef DORN_PROTOCOL_H_
-#define DORN_PROTOCOL_H_
+#ifndef PROTOCOL_H
+#define PROTOCOL_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-enum dorn_opcode {
-	DORN_OP_SET_DUTY = 0x01,      /* u16 duty_permille */
-	DORN_OP_RUN = 0x02,           /* i8 dir, u16 duration_ms */
-	DORN_OP_STOP = 0x03,          /* (no payload) */
-	DORN_OP_SET_MAX_DUTY = 0x04,  /* u16 max_permille */
-	DORN_OP_GET_STATUS = 0x05,    /* (no payload) */
-	DORN_OP_MOVE_DISTANCE = 0x10, /* i32 distance (reserved) */
-};
+#include "dorn-error.h"
 
-enum dorn_status {
-	DORN_ST_OK = 0x00,
-	DORN_ST_BAD_OPCODE = 0x01,
-	DORN_ST_BAD_PARAM = 0x02,
-	DORN_ST_NOT_SUPPORTED = 0x03,
-	DORN_ST_FAULT = 0x04,
-};
+/** @brief Largest response this protocol can emit: status + opcode + snapshot. */
+#define PROTOCOL_RESPONSE_MAX_BYTES 10U
 
-/* A decoded request. The active union member is selected by `opcode`. */
-struct dorn_cmd {
+/**
+ * @brief Request opcodes. Values are fixed wire codes (intentionally
+ * non-contiguous), so they are not zero-based.
+ */
+typedef enum {
+	DornOpcode_SetDuty = 0x01,      /**< u16 dutyPermille */
+	DornOpcode_Run = 0x02,          /**< i8 dir, u16 durationMs */
+	DornOpcode_Stop = 0x03,         /**< no payload */
+	DornOpcode_SetMaxDuty = 0x04,   /**< u16 maxPermille */
+	DornOpcode_GetStatus = 0x05,    /**< no payload */
+	DornOpcode_MoveDistance = 0x10, /**< i32 distance (reserved) */
+} DornOpcode;
+
+/** @brief Response status codes (fixed wire values). */
+typedef enum {
+	DornStatus_Ok = 0x00,
+	DornStatus_BadOpcode = 0x01,
+	DornStatus_BadParam = 0x02,
+	DornStatus_NotSupported = 0x03,
+	DornStatus_Fault = 0x04,
+} DornStatus;
+
+/** @brief A decoded request. The active union member is selected by opcode. */
+typedef struct {
 	uint8_t opcode;
 	union {
 		struct {
-			uint16_t duty_permille;
-		} set_duty;
+			uint16_t dutyPermille;
+		} setDuty;
 		struct {
-			int8_t dir; /* +1 fwd, -1 rev, 0 stop */
-			uint16_t duration_ms;
+			int8_t dir; /**< +1 fwd, -1 rev, 0 stop */
+			uint16_t durationMs;
 		} run;
 		struct {
-			uint16_t max_permille;
-		} set_max_duty;
+			uint16_t maxPermille;
+		} setMaxDuty;
 		struct {
 			int32_t distance;
-		} move_distance;
+		} moveDistance;
 	};
-};
+} DornCommand;
 
-/* Snapshot reported in a GET_STATUS response. */
-struct dorn_status_snapshot {
-	int8_t running_dir;       /* -1 reverse, 0 stopped, +1 forward */
-	uint16_t current_duty;    /* per-mille currently applied */
-	uint16_t configured_duty; /* per-mille configured speed */
-	uint16_t max_duty;        /* per-mille cap */
-	uint8_t fault_flags;
-};
+/** @brief Snapshot reported in a GET_STATUS response. */
+typedef struct {
+	int8_t runningDir;       /**< -1 reverse, 0 stopped, +1 forward */
+	uint16_t currentDuty;    /**< per-mille currently applied */
+	uint16_t configuredDuty; /**< per-mille configured speed */
+	uint16_t maxDuty;        /**< per-mille cap */
+	uint8_t faultFlags;
+} DornStatusSnapshot;
 
-/* A response to serialise. `snapshot` is appended only when `has_snapshot`. */
-struct dorn_rsp {
+/** @brief A response to serialise. snapshot is appended only when hasSnapshot. */
+typedef struct {
 	uint8_t status;
 	uint8_t opcode;
-	bool has_snapshot;
-	struct dorn_status_snapshot snapshot;
-};
+	bool hasSnapshot;
+	DornStatusSnapshot snapshot;
+} DornResponse;
 
-/* Largest response this protocol can emit: status + opcode + snapshot. */
-#define DORN_RSP_MAX_LEN 10U
-
-/*
- * Decode raw request bytes into a typed command.
- *   DORN_ST_OK          - decoded; `out` is populated
- *   DORN_ST_BAD_OPCODE  - unknown opcode
- *   DORN_ST_BAD_PARAM   - empty buffer, wrong length, or out-of-range field
- * MOVE_DISTANCE decodes successfully here; support is decided by the caller.
+/**
+ * @brief Decode raw request bytes into a typed command.
+ *
+ * MoveDistance decodes successfully here; whether it is supported is decided
+ * by the caller.
+ *
+ * @param buffer The raw request bytes.
+ * @param length Number of bytes in @p buffer.
+ * @param command Output decoded command (must not be NULL).
+ * @return DornStatus_Ok on success; DornStatus_BadOpcode for an unknown opcode;
+ *         DornStatus_BadParam for an empty buffer, wrong length, out-of-range
+ *         field, or a NULL output pointer.
  */
-enum dorn_status protocol_decode(const uint8_t *buf, size_t len, struct dorn_cmd *out);
+DornStatus Protocol_Decode(const uint8_t *buffer,
+	size_t length,
+	DornCommand *command);
 
-/*
- * Serialise a response into `buf` (capacity `cap`), writing the length to
- * `*out_len`. Returns 0 on success or -ENOMEM if the buffer is too small.
+/**
+ * @brief Serialise a response into a buffer.
+ * @param response The response to serialise (must not be NULL).
+ * @param buffer Destination buffer (must not be NULL).
+ * @param capacity Size of @p buffer in bytes.
+ * @param length Output number of bytes written (must not be NULL).
+ * @return Error_None on success, Error_NoMemory if the buffer is too small,
+ *         Error_BadParameter on a NULL argument.
  */
-int protocol_encode_response(const struct dorn_rsp *rsp, uint8_t *buf, size_t cap,
-			     size_t *out_len);
+Error Protocol_EncodeResponse(const DornResponse *response,
+	uint8_t *buffer,
+	size_t capacity,
+	size_t *length);
 
-#endif /* DORN_PROTOCOL_H_ */
+#endif /* PROTOCOL_H */

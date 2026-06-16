@@ -1,5 +1,6 @@
-/*
- * Pure H-bridge control logic for the dorn motor driver.
+/**
+ * @file motor_logic.h
+ * @brief Pure H-bridge control logic for the dorn motor driver.
  *
  * This translation unit has no Zephyr or hardware dependencies so it can be
  * unit-tested on the host (native_sim). It maps a signed speed request onto
@@ -8,30 +9,36 @@
  * (no shoot-through).
  */
 
-#ifndef DORN_MOTOR_LOGIC_H_
-#define DORN_MOTOR_LOGIC_H_
+#ifndef MOTOR_LOGIC_H
+#define MOTOR_LOGIC_H
 
 #include <stdint.h>
 
-/* Full-scale duty, expressed in per-mille (0..1000 = 0..100%). */
-#define MOTOR_DUTY_MAX 1000U
+/** @brief Full-scale duty, expressed in per-mille (0..1000 = 0..100%). */
+#define MOTOR_DUTY_MAX_PERMILLE 1000U
 
-/* Resolved per-channel H-bridge duties, in per-mille. At most one is nonzero. */
-struct motor_outputs {
-	uint16_t in1_permille; /* forward input */
-	uint16_t in2_permille; /* reverse input */
-};
-
-/*
- * Resolve a signed speed request into per-channel H-bridge duties.
+/**
+ * @brief Resolved per-channel H-bridge duties, in per-mille.
  *
- *   signed_permille > 0 : forward -> IN1 = |req| (clamped), IN2 = 0
- *   signed_permille < 0 : reverse -> IN2 = |req| (clamped), IN1 = 0
- *   signed_permille == 0: coast   -> IN1 = 0, IN2 = 0
- *
- * The magnitude is clamped to [0, max_permille]; max_permille is itself
- * clamped to MOTOR_DUTY_MAX. The result never has both outputs nonzero.
+ * At most one of the two members is nonzero (no shoot-through).
  */
-struct motor_outputs motor_resolve(int32_t signed_permille, uint16_t max_permille);
+typedef struct {
+	uint16_t in1Permille; /**< forward input duty */
+	uint16_t in2Permille; /**< reverse input duty */
+} MotorOutputs;
 
-#endif /* DORN_MOTOR_LOGIC_H_ */
+/**
+ * @brief Resolve a signed speed request into per-channel H-bridge duties.
+ *
+ * signedPermille > 0 drives IN1 (forward); < 0 drives IN2 (reverse);
+ * == 0 coasts (both zero). The magnitude is clamped to [0, maxPermille], and
+ * maxPermille is itself clamped to MOTOR_DUTY_MAX_PERMILLE. The result never
+ * has both outputs nonzero.
+ *
+ * @param signedPermille Signed duty request in per-mille.
+ * @param maxPermille Maximum allowed duty magnitude in per-mille.
+ * @return MotorOutputs The resolved per-channel duties.
+ */
+MotorOutputs MotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille);
+
+#endif /* MOTOR_LOGIC_H */

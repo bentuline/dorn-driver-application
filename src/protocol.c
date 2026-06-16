@@ -1,89 +1,158 @@
-#include <errno.h>
+/**
+ * @file protocol.c
+ * @brief Implementation of the dorn binary protocol codec.
+ */
 
 #include <zephyr/sys/byteorder.h>
 
 #include "protocol.h"
-#include "motor_logic.h" /* MOTOR_DUTY_MAX */
+#include "motor_logic.h" /* MOTOR_DUTY_MAX_PERMILLE */
 
-enum dorn_status protocol_decode(const uint8_t *buf, size_t len, struct dorn_cmd *out)
+/** @brief Request lengths in bytes (opcode + payload). */
+#define PROTOCOL_LENGTH_OPCODE_ONLY   1U
+#define PROTOCOL_LENGTH_SET_DUTY      3U
+#define PROTOCOL_LENGTH_RUN           4U
+#define PROTOCOL_LENGTH_SET_MAX_DUTY  3U
+#define PROTOCOL_LENGTH_MOVE_DISTANCE 5U
+
+/** @brief Request payload byte offsets. */
+#define PROTOCOL_OFFSET_PAYLOAD      1U
+#define PROTOCOL_OFFSET_RUN_DIR      1U
+#define PROTOCOL_OFFSET_RUN_DURATION 2U
+
+/** @brief Response byte offsets and header size. */
+#define PROTOCOL_LENGTH_RESPONSE_HEADER     2U
+#define PROTOCOL_OFFSET_STATUS              0U
+#define PROTOCOL_OFFSET_OPCODE              1U
+#define PROTOCOL_OFFSET_SNAPSHOT_DIR        2U
+#define PROTOCOL_OFFSET_SNAPSHOT_CURRENT    3U
+#define PROTOCOL_OFFSET_SNAPSHOT_CONFIGURED 5U
+#define PROTOCOL_OFFSET_SNAPSHOT_MAX        7U
+#define PROTOCOL_OFFSET_SNAPSHOT_FAULT      9U
+
+/** @brief Valid run-direction range. */
+#define PROTOCOL_DIRECTION_MIN (-1)
+#define PROTOCOL_DIRECTION_MAX (1)
+
+DornStatus Protocol_Decode(const uint8_t *buffer,
+	size_t length,
+	DornCommand *command)
 {
-	if (buf == NULL || len < 1U) {
-		return DORN_ST_BAD_PARAM;
+	if (command == NULL) {
+		return DornStatus_BadParam;
 	}
 
-	out->opcode = buf[0];
+	if (buffer == NULL || length < PROTOCOL_LENGTH_OPCODE_ONLY) {
+		return DornStatus_BadParam;
+	}
 
-	switch (out->opcode) {
-	case DORN_OP_SET_DUTY:
-		if (len != 3U) {
-			return DORN_ST_BAD_PARAM;
-		}
-		out->set_duty.duty_permille = sys_get_le16(&buf[1]);
-		if (out->set_duty.duty_permille > MOTOR_DUTY_MAX) {
-			return DORN_ST_BAD_PARAM;
-		}
-		return DORN_ST_OK;
+	command->opcode = buffer[PROTOCOL_OFFSET_STATUS];
 
-	case DORN_OP_RUN:
-		if (len != 4U) {
-			return DORN_ST_BAD_PARAM;
-		}
-		out->run.dir = (int8_t)buf[1];
-		out->run.duration_ms = sys_get_le16(&buf[2]);
-		if (out->run.dir < -1 || out->run.dir > 1) {
-			return DORN_ST_BAD_PARAM;
-		}
-		return DORN_ST_OK;
+	switch (command->opcode) {
 
-	case DORN_OP_STOP:
-	case DORN_OP_GET_STATUS:
-		if (len != 1U) {
-			return DORN_ST_BAD_PARAM;
+	case DornOpcode_SetDuty:
+	{
+		if (length != PROTOCOL_LENGTH_SET_DUTY) {
+			return DornStatus_BadParam;
 		}
-		return DORN_ST_OK;
 
-	case DORN_OP_SET_MAX_DUTY:
-		if (len != 3U) {
-			return DORN_ST_BAD_PARAM;
-		}
-		out->set_max_duty.max_permille = sys_get_le16(&buf[1]);
-		if (out->set_max_duty.max_permille > MOTOR_DUTY_MAX) {
-			return DORN_ST_BAD_PARAM;
-		}
-		return DORN_ST_OK;
+		command->setDuty.dutyPermille = sys_get_le16(&buffer[PROTOCOL_OFFSET_PAYLOAD]);
 
-	case DORN_OP_MOVE_DISTANCE:
-		if (len != 5U) {
-			return DORN_ST_BAD_PARAM;
+		if (command->setDuty.dutyPermille > MOTOR_DUTY_MAX_PERMILLE) {
+			return DornStatus_BadParam;
 		}
-		out->move_distance.distance = (int32_t)sys_get_le32(&buf[1]);
-		return DORN_ST_OK;
+
+		return DornStatus_Ok;
+	}
+
+	case DornOpcode_Run:
+	{
+		if (length != PROTOCOL_LENGTH_RUN) {
+			return DornStatus_BadParam;
+		}
+
+		command->run.dir = (int8_t)buffer[PROTOCOL_OFFSET_RUN_DIR];
+		command->run.durationMs = sys_get_le16(&buffer[PROTOCOL_OFFSET_RUN_DURATION]);
+
+		if (command->run.dir < PROTOCOL_DIRECTION_MIN ||
+		    command->run.dir > PROTOCOL_DIRECTION_MAX) {
+			return DornStatus_BadParam;
+		}
+
+		return DornStatus_Ok;
+	}
+
+	case DornOpcode_Stop:
+	case DornOpcode_GetStatus:
+	{
+		if (length != PROTOCOL_LENGTH_OPCODE_ONLY) {
+			return DornStatus_BadParam;
+		}
+
+		return DornStatus_Ok;
+	}
+
+	case DornOpcode_SetMaxDuty:
+	{
+		if (length != PROTOCOL_LENGTH_SET_MAX_DUTY) {
+			return DornStatus_BadParam;
+		}
+
+		command->setMaxDuty.maxPermille = sys_get_le16(&buffer[PROTOCOL_OFFSET_PAYLOAD]);
+
+		if (command->setMaxDuty.maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
+			return DornStatus_BadParam;
+		}
+
+		return DornStatus_Ok;
+	}
+
+	case DornOpcode_MoveDistance:
+	{
+		if (length != PROTOCOL_LENGTH_MOVE_DISTANCE) {
+			return DornStatus_BadParam;
+		}
+
+		command->moveDistance.distance =
+			(int32_t)sys_get_le32(&buffer[PROTOCOL_OFFSET_PAYLOAD]);
+
+		return DornStatus_Ok;
+	}
 
 	default:
-		return DORN_ST_BAD_OPCODE;
+		return DornStatus_BadOpcode;
 	}
 }
 
-int protocol_encode_response(const struct dorn_rsp *rsp, uint8_t *buf, size_t cap,
-			     size_t *out_len)
+Error Protocol_EncodeResponse(const DornResponse *response,
+	uint8_t *buffer,
+	size_t capacity,
+	size_t *length)
 {
-	size_t need = rsp->has_snapshot ? DORN_RSP_MAX_LEN : 2U;
-
-	if (cap < need) {
-		return -ENOMEM;
+	if (response == NULL || buffer == NULL || length == NULL) {
+		return Error_BadParameter;
 	}
 
-	buf[0] = rsp->status;
-	buf[1] = rsp->opcode;
+	size_t needed = response->hasSnapshot ? PROTOCOL_RESPONSE_MAX_BYTES
+					      : PROTOCOL_LENGTH_RESPONSE_HEADER;
 
-	if (rsp->has_snapshot) {
-		buf[2] = (uint8_t)rsp->snapshot.running_dir;
-		sys_put_le16(rsp->snapshot.current_duty, &buf[3]);
-		sys_put_le16(rsp->snapshot.configured_duty, &buf[5]);
-		sys_put_le16(rsp->snapshot.max_duty, &buf[7]);
-		buf[9] = rsp->snapshot.fault_flags;
+	if (capacity < needed) {
+		return Error_NoMemory;
 	}
 
-	*out_len = need;
-	return 0;
+	buffer[PROTOCOL_OFFSET_STATUS] = response->status;
+	buffer[PROTOCOL_OFFSET_OPCODE] = response->opcode;
+
+	if (response->hasSnapshot) {
+		buffer[PROTOCOL_OFFSET_SNAPSHOT_DIR] = (uint8_t)response->snapshot.runningDir;
+		sys_put_le16(response->snapshot.currentDuty,
+			     &buffer[PROTOCOL_OFFSET_SNAPSHOT_CURRENT]);
+		sys_put_le16(response->snapshot.configuredDuty,
+			     &buffer[PROTOCOL_OFFSET_SNAPSHOT_CONFIGURED]);
+		sys_put_le16(response->snapshot.maxDuty, &buffer[PROTOCOL_OFFSET_SNAPSHOT_MAX]);
+		buffer[PROTOCOL_OFFSET_SNAPSHOT_FAULT] = response->snapshot.faultFlags;
+	}
+
+	*length = needed;
+	return Error_None;
 }

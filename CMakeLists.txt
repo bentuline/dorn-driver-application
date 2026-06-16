@@ -11,4 +11,7 @@ target_sources(app PRIVATE
 	src/protocol.c
 )
 
+# Treat warnings as errors for our own sources (not third-party / Zephyr core).
+target_compile_options(app PRIVATE -Wall -Werror)
+
 

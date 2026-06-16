@@ -1,5 +1,7 @@
-/*
- * Tests for command dispatch against a fake motor backend (native_sim).
+/**
+ * @file main.c
+ * @brief Tests for command dispatch against a fake motor backend (native_sim).
+ *
  * Verifies the protocol -> motor mapping, max-duty clamping, status snapshot,
  * timed auto-stop, and unsupported/unknown handling.
  */
@@ -11,210 +13,233 @@
 #include "protocol.h"
 #include "fake_motor.h"
 
-static void *command_setup(void)
+static void CommandTest_Before(void *fixture)
 {
-	return NULL;
+	(void)fixture;
+	(void)Command_Initialize(); /* resets config + run timer; calls Motor_Initialize() */
+	FakeMotor_Reset();          /* clear counters after init */
 }
 
-static void command_before(void *fixture)
-{
-	ARG_UNUSED(fixture);
-	command_init();      /* resets config + run timer; calls motor_init() */
-	fake_motor_reset();  /* clear counters after init */
-}
-
-ZTEST_SUITE(command, NULL, command_setup, command_before, NULL, NULL);
+ZTEST_SUITE(command, NULL, NULL, CommandTest_Before, NULL, NULL);
 
 /* Helpers ------------------------------------------------------------------ */
 
-static void process(const uint8_t *req, size_t len, struct dorn_rsp *rsp)
+static void CommandTest_Process(const uint8_t *request,
+	size_t length,
+	DornResponse *response)
 {
-	command_process(req, len, rsp);
+	(void)Command_Process(request, length, response);
 }
 
-static struct dorn_status_snapshot get_status(void)
+static DornStatusSnapshot CommandTest_GetStatus(void)
 {
-	const uint8_t req[] = {DORN_OP_GET_STATUS};
-	struct dorn_rsp rsp;
+	const uint8_t request[] = {DornOpcode_GetStatus};
+	DornResponse response = {0};
 
-	command_process(req, sizeof(req), &rsp);
-	zassert_true(rsp.has_snapshot, "GET_STATUS must return a snapshot");
-	return rsp.snapshot;
+	(void)Command_Process(request, sizeof(request), &response);
+	zassert_true(response.hasSnapshot, "GET_STATUS must return a snapshot");
+	return response.snapshot;
 }
 
-static void set_duty(uint16_t permille)
+static void CommandTest_SetDuty(uint16_t permille)
 {
-	uint8_t req[] = {DORN_OP_SET_DUTY, (uint8_t)permille, (uint8_t)(permille >> 8)};
-	struct dorn_rsp rsp;
+	uint8_t request[] = {DornOpcode_SetDuty, (uint8_t)permille, (uint8_t)(permille >> 8)};
+	DornResponse response = {0};
 
-	process(req, sizeof(req), &rsp);
-	zassert_equal(rsp.status, DORN_ST_OK);
+	CommandTest_Process(request, sizeof(request), &response);
+	zassert_equal(response.status, DornStatus_Ok);
 }
 
 /* Tests -------------------------------------------------------------------- */
 
 ZTEST(command, test_set_duty_then_run_forward)
 {
-	set_duty(600);
+	CommandTest_SetDuty(600);
 
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x00, 0x00}; /* fwd, run until STOP */
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x00, 0x00}; /* fwd, run until STOP */
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_OK);
-	zassert_equal(fake_motor_last_signed(), 600, "forward should drive +configured duty");
-	zassert_equal(get_status().running_dir, 1);
+	CommandTest_Process(run, sizeof(run), &response);
+
+	zassert_equal(response.status, DornStatus_Ok);
+	zassert_equal(FakeMotor_LastSigned(), 600, "forward should drive +configured duty");
+	zassert_equal(CommandTest_GetStatus().runningDir, 1);
 }
 
 ZTEST(command, test_run_reverse_uses_negative_duty)
 {
-	set_duty(400);
+	CommandTest_SetDuty(400);
 
-	const uint8_t run[] = {DORN_OP_RUN, 0xFF, 0x00, 0x00}; /* dir = -1 */
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
+	const uint8_t run[] = {DornOpcode_Run, 0xFF, 0x00, 0x00}; /* dir = -1 */
+	DornResponse response = {0};
 
-	zassert_equal(fake_motor_last_signed(), -400, "reverse should drive -configured duty");
-	zassert_equal(get_status().running_dir, -1);
+	CommandTest_Process(run, sizeof(run), &response);
+
+	zassert_equal(FakeMotor_LastSigned(), -400, "reverse should drive -configured duty");
+	zassert_equal(CommandTest_GetStatus().runningDir, -1);
 }
 
 ZTEST(command, test_run_zero_stops)
 {
-	set_duty(500);
-	const uint8_t run_fwd[] = {DORN_OP_RUN, 0x01, 0x00, 0x00};
-	struct dorn_rsp rsp;
-	process(run_fwd, sizeof(run_fwd), &rsp);
+	CommandTest_SetDuty(500);
 
-	const uint8_t run_stop[] = {DORN_OP_RUN, 0x00, 0x00, 0x00}; /* dir = 0 */
-	process(run_stop, sizeof(run_stop), &rsp);
+	const uint8_t runForward[] = {DornOpcode_Run, 0x01, 0x00, 0x00};
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_OK);
-	zassert_true(fake_motor_stop_count() >= 1, "dir=0 must stop the motor");
-	zassert_equal(get_status().running_dir, 0);
+	CommandTest_Process(runForward, sizeof(runForward), &response);
+
+	const uint8_t runStop[] = {DornOpcode_Run, 0x00, 0x00, 0x00}; /* dir = 0 */
+
+	CommandTest_Process(runStop, sizeof(runStop), &response);
+
+	zassert_equal(response.status, DornStatus_Ok);
+	zassert_true(FakeMotor_StopCount() >= 1, "dir=0 must stop the motor");
+	zassert_equal(CommandTest_GetStatus().runningDir, 0);
 }
 
 ZTEST(command, test_stop_command)
 {
-	set_duty(500);
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x00, 0x00};
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
+	CommandTest_SetDuty(500);
 
-	const uint8_t stop[] = {DORN_OP_STOP};
-	process(stop, sizeof(stop), &rsp);
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x00, 0x00};
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_OK);
-	zassert_true(fake_motor_stop_count() >= 1);
-	zassert_equal(get_status().running_dir, 0);
+	CommandTest_Process(run, sizeof(run), &response);
+
+	const uint8_t stop[] = {DornOpcode_Stop};
+
+	CommandTest_Process(stop, sizeof(stop), &response);
+
+	zassert_equal(response.status, DornStatus_Ok);
+	zassert_true(FakeMotor_StopCount() >= 1);
+	zassert_equal(CommandTest_GetStatus().runningDir, 0);
 }
 
 ZTEST(command, test_run_magnitude_clamped_by_max_duty)
 {
-	const uint8_t set_max[] = {DORN_OP_SET_MAX_DUTY, 0x2C, 0x01}; /* 300 */
-	struct dorn_rsp rsp;
-	process(set_max, sizeof(set_max), &rsp);
-	zassert_equal(rsp.status, DORN_ST_OK);
+	const uint8_t setMax[] = {DornOpcode_SetMaxDuty, 0x2C, 0x01}; /* 300 */
+	DornResponse response = {0};
 
-	set_duty(900);
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x00, 0x00};
-	process(run, sizeof(run), &rsp);
+	CommandTest_Process(setMax, sizeof(setMax), &response);
+	zassert_equal(response.status, DornStatus_Ok);
 
-	zassert_equal(fake_motor_last_signed(), 300, "run duty must be capped at max");
-	zassert_equal(get_status().current_duty, 300);
+	CommandTest_SetDuty(900);
+
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x00, 0x00};
+
+	CommandTest_Process(run, sizeof(run), &response);
+
+	zassert_equal(FakeMotor_LastSigned(), 300, "run duty must be capped at max");
+	zassert_equal(CommandTest_GetStatus().currentDuty, 300);
 }
 
 ZTEST(command, test_set_max_duty_reclamps_running_motor)
 {
-	set_duty(800);
+	CommandTest_SetDuty(800);
 
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x00, 0x00}; /* fwd, until STOP */
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
-	zassert_equal(fake_motor_last_signed(), 800, "running at configured duty");
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x00, 0x00}; /* fwd, until STOP */
+	DornResponse response = {0};
+
+	CommandTest_Process(run, sizeof(run), &response);
+	zassert_equal(FakeMotor_LastSigned(), 800, "running at configured duty");
 
 	/* Lower the cap below the current duty while running: it must re-clamp now. */
-	const uint8_t set_max[] = {DORN_OP_SET_MAX_DUTY, 0xC8, 0x00}; /* 200 */
-	process(set_max, sizeof(set_max), &rsp);
-	zassert_equal(rsp.status, DORN_ST_OK);
+	const uint8_t setMax[] = {DornOpcode_SetMaxDuty, 0xC8, 0x00}; /* 200 */
 
-	zassert_equal(fake_motor_last_signed(), 200, "running motor must re-clamp immediately");
-	zassert_equal(get_status().current_duty, 200);
+	CommandTest_Process(setMax, sizeof(setMax), &response);
+	zassert_equal(response.status, DornStatus_Ok);
+
+	zassert_equal(FakeMotor_LastSigned(), 200, "running motor must re-clamp immediately");
+	zassert_equal(CommandTest_GetStatus().currentDuty, 200);
 }
 
 ZTEST(command, test_get_status_reports_config)
 {
-	set_duty(750);
+	CommandTest_SetDuty(750);
 
-	struct dorn_status_snapshot s = get_status();
-	zassert_equal(s.configured_duty, 750);
-	zassert_equal(s.max_duty, MOTOR_DUTY_MAX);
-	zassert_equal(s.running_dir, 0, "no run issued yet");
-	zassert_equal(s.current_duty, 0, "stopped -> current duty 0");
+	DornStatusSnapshot snapshot = CommandTest_GetStatus();
+
+	zassert_equal(snapshot.configuredDuty, 750);
+	zassert_equal(snapshot.maxDuty, MOTOR_DUTY_MAX_PERMILLE);
+	zassert_equal(snapshot.runningDir, 0, "no run issued yet");
+	zassert_equal(snapshot.currentDuty, 0, "stopped -> current duty 0");
 }
 
 ZTEST(command, test_move_distance_not_supported)
 {
-	const uint8_t req[] = {DORN_OP_MOVE_DISTANCE, 0x10, 0x00, 0x00, 0x00};
-	struct dorn_rsp rsp;
-	process(req, sizeof(req), &rsp);
+	const uint8_t request[] = {DornOpcode_MoveDistance, 0x10, 0x00, 0x00, 0x00};
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_NOT_SUPPORTED);
-	zassert_equal(rsp.opcode, DORN_OP_MOVE_DISTANCE);
+	CommandTest_Process(request, sizeof(request), &response);
+
+	zassert_equal(response.status, DornStatus_NotSupported);
+	zassert_equal(response.opcode, DornOpcode_MoveDistance);
 }
 
 ZTEST(command, test_unknown_opcode_reported)
 {
-	const uint8_t req[] = {0x7F};
-	struct dorn_rsp rsp;
-	process(req, sizeof(req), &rsp);
+	const uint8_t request[] = {0x7F};
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_BAD_OPCODE);
+	CommandTest_Process(request, sizeof(request), &response);
+
+	zassert_equal(response.status, DornStatus_BadOpcode);
 }
 
 ZTEST(command, test_bad_param_reported)
 {
-	const uint8_t req[] = {DORN_OP_SET_DUTY, 0xE9, 0x03}; /* 1001 > max */
-	struct dorn_rsp rsp;
-	process(req, sizeof(req), &rsp);
+	const uint8_t request[] = {DornOpcode_SetDuty, 0xE9, 0x03}; /* 1001 > max */
+	DornResponse response = {0};
 
-	zassert_equal(rsp.status, DORN_ST_BAD_PARAM);
+	CommandTest_Process(request, sizeof(request), &response);
+
+	zassert_equal(response.status, DornStatus_BadParam);
+}
+
+ZTEST(command, test_null_response_rejected)
+{
+	const uint8_t request[] = {DornOpcode_Stop};
+
+	zassert_equal(Command_Process(request, sizeof(request), NULL), Error_BadParameter);
 }
 
 ZTEST(command, test_command_stop_halts_and_cancels_timer)
 {
-	set_duty(500);
+	CommandTest_SetDuty(500);
 
 	/* Start a timed run, then force a stop (as the disconnect failsafe does). */
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x32, 0x00}; /* fwd, 50 ms */
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x32, 0x00}; /* fwd, 50 ms */
+	DornResponse response = {0};
 
-	command_stop();
+	CommandTest_Process(run, sizeof(run), &response);
 
-	zassert_equal(get_status().running_dir, 0, "command_stop must stop immediately");
-	zassert_equal(fake_motor_last_signed(), 0, "motor must be left at zero");
+	(void)Command_Stop();
+
+	zassert_equal(CommandTest_GetStatus().runningDir, 0, "command_stop must stop immediately");
+	zassert_equal(FakeMotor_LastSigned(), 0, "motor must be left at zero");
 
 	/* The pending auto-stop timer must have been cancelled: nothing should
 	 * change the motor state after its original expiry window. */
 	k_sleep(K_MSEC(100));
-	zassert_equal(get_status().running_dir, 0, "must stay stopped (timer cancelled)");
-	zassert_equal(fake_motor_last_signed(), 0, "no motion after stop");
+	zassert_equal(CommandTest_GetStatus().runningDir, 0, "must stay stopped (timer cancelled)");
+	zassert_equal(FakeMotor_LastSigned(), 0, "no motion after stop");
 }
 
 ZTEST(command, test_timed_run_auto_stops)
 {
-	set_duty(500);
+	CommandTest_SetDuty(500);
 
 	/* RUN forward for 50 ms. */
-	const uint8_t run[] = {DORN_OP_RUN, 0x01, 0x32, 0x00};
-	struct dorn_rsp rsp;
-	process(run, sizeof(run), &rsp);
+	const uint8_t run[] = {DornOpcode_Run, 0x01, 0x32, 0x00};
+	DornResponse response = {0};
 
-	zassert_equal(get_status().running_dir, 1, "should be running immediately");
+	CommandTest_Process(run, sizeof(run), &response);
+
+	zassert_equal(CommandTest_GetStatus().runningDir, 1, "should be running immediately");
 
 	/* Wait past the duration; the timer -> workqueue should stop the motor. */
 	k_sleep(K_MSEC(150));
 
-	zassert_equal(get_status().running_dir, 0, "timed run must auto-stop");
-	zassert_true(fake_motor_stop_count() >= 1, "auto-stop must call motor_stop");
+	zassert_equal(CommandTest_GetStatus().runningDir, 0, "timed run must auto-stop");
+	zassert_true(FakeMotor_StopCount() >= 1, "auto-stop must call motor_stop");
 }

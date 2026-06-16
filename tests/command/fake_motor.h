@@ -1,17 +1,26 @@
-/*
- * Test double for the motor hardware layer. Records the last signed duty
- * request and call counts instead of touching PWM, so command dispatch can be
- * tested on native_sim without hardware.
+/**
+ * @file fake_motor.h
+ * @brief Test double for the motor hardware layer.
+ *
+ * Records the last signed duty request and call counts instead of touching
+ * PWM, so command dispatch can be tested on native_sim without hardware.
  */
 
-#ifndef DORN_FAKE_MOTOR_H_
-#define DORN_FAKE_MOTOR_H_
+#ifndef FAKE_MOTOR_H
+#define FAKE_MOTOR_H
 
 #include <stdint.h>
 
-void fake_motor_reset(void);
-int32_t fake_motor_last_signed(void);
-int fake_motor_set_count(void);
-int fake_motor_stop_count(void);
+/** @brief Reset all recorded state (counters, last value, max duty). */
+void FakeMotor_Reset(void);
 
-#endif /* DORN_FAKE_MOTOR_H_ */
+/** @brief Last signed duty passed to Motor_Set (clamped), per-mille. */
+int32_t FakeMotor_LastSigned(void);
+
+/** @brief Number of Motor_Set calls since reset. */
+int FakeMotor_SetCount(void);
+
+/** @brief Number of Motor_Stop calls since reset. */
+int FakeMotor_StopCount(void);
+
+#endif /* FAKE_MOTOR_H */

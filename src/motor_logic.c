@@ -1,25 +1,31 @@
+/**
+ * @file motor_logic.c
+ * @brief Implementation of the pure H-bridge resolver.
+ */
+
 #include "motor_logic.h"
 
-struct motor_outputs motor_resolve(int32_t signed_permille, uint16_t max_permille)
+MotorOutputs MotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille)
 {
-	struct motor_outputs out = {0U, 0U};
+	MotorOutputs outputs = {0U, 0U};
 
-	if (max_permille > MOTOR_DUTY_MAX) {
-		max_permille = MOTOR_DUTY_MAX;
+	if (maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
+		maxPermille = MOTOR_DUTY_MAX_PERMILLE;
 	}
 
-	int32_t magnitude = (signed_permille < 0) ? -signed_permille : signed_permille;
+	int32_t magnitude = (signedPermille < 0) ? -signedPermille : signedPermille;
 
-	if (magnitude > (int32_t)max_permille) {
-		magnitude = (int32_t)max_permille;
+	if (magnitude > (int32_t)maxPermille) {
+		magnitude = (int32_t)maxPermille;
 	}
 
-	if (signed_permille > 0) {
-		out.in1_permille = (uint16_t)magnitude;
-	} else if (signed_permille < 0) {
-		out.in2_permille = (uint16_t)magnitude;
+	if (signedPermille > 0) {
+		outputs.in1Permille = (uint16_t)magnitude;
 	}
-	/* signed_permille == 0 -> both remain 0 (coast) */
+	else if (signedPermille < 0) {
+		outputs.in2Permille = (uint16_t)magnitude;
+	}
+	/* signedPermille == 0 -> both remain 0 (coast) */
 
-	return out;
+	return outputs;
 }

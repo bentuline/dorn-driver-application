@@ -89,18 +89,19 @@ static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	}
 
 	/* Decode + execute the command; serialise the response for clients. */
-	struct dorn_rsp rsp;
-	command_process(buf, len, &rsp);
+	DornResponse response = {0};
+	(void)Command_Process(buf, len, &response);
 
 	size_t out_len = 0;
-	int err = protocol_encode_response(&rsp, rsp_buf, sizeof(rsp_buf), &out_len);
+	Error error = Protocol_EncodeResponse(&response, rsp_buf, sizeof(rsp_buf), &out_len);
 
-	if (err) {
+	if (error != Error_None) {
 		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
 	}
 	rsp_len = out_len;
 
-	printk("BLE: cmd op=0x%02x (%u bytes) -> status=0x%02x\n", rsp.opcode, len, rsp.status);
+	printk("BLE: cmd op=0x%02x (%u bytes) -> status=0x%02x\n", response.opcode, len,
+	       response.status);
 
 	/* Notify subscribers of the new response value. */
 	(void)bt_gatt_notify(NULL, &dorn_svc.attrs[DORN_ATTR_RSP_VAL], rsp_buf, rsp_len);
@@ -124,7 +125,9 @@ static void on_disconnected(struct bt_conn *conn, uint8_t reason)
 	printk("BLE: disconnected (reason %u)\n", reason);
 
 	/* Failsafe: never leave the motor running without a controlling link. */
-	command_stop();
+	if (Command_Stop() != Error_None) {
+		printk("BLE: failsafe stop failed\n");
+	}
 }
 
 static struct bt_conn_cb conn_callbacks = {
@@ -139,7 +142,9 @@ int main(void)
 	printk("dorn-driver-application: booted\n");
 
 	/* Bring up the motor (stopped) and command dispatch before advertising. */
-	command_init();
+	if (Command_Initialize() != Error_None) {
+		printk("command init failed\n");
+	}
 
 	bt_conn_cb_register(&conn_callbacks);
 

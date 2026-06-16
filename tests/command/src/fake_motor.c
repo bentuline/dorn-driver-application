@@ -1,65 +1,74 @@
+/**
+ * @file fake_motor.c
+ * @brief Implementation of the motor test double.
+ */
+
 #include "motor.h"
 #include "motor_logic.h"
 #include "fake_motor.h"
 
-static int32_t last_signed;
-static int set_count;
-static int stop_count;
-static uint16_t max_duty = MOTOR_DUTY_MAX;
+static int32_t _lastSigned = 0;
+static int _setCount = 0;
+static int _stopCount = 0;
+static uint16_t _maxDutyPermille = MOTOR_DUTY_MAX_PERMILLE;
 
-void fake_motor_reset(void)
+void FakeMotor_Reset(void)
 {
-	last_signed = 0;
-	set_count = 0;
-	stop_count = 0;
-	max_duty = MOTOR_DUTY_MAX;
+	_lastSigned = 0;
+	_setCount = 0;
+	_stopCount = 0;
+	_maxDutyPermille = MOTOR_DUTY_MAX_PERMILLE;
 }
 
-int32_t fake_motor_last_signed(void)
+int32_t FakeMotor_LastSigned(void)
 {
-	return last_signed;
+	return _lastSigned;
 }
 
-int fake_motor_set_count(void)
+int FakeMotor_SetCount(void)
 {
-	return set_count;
+	return _setCount;
 }
 
-int fake_motor_stop_count(void)
+int FakeMotor_StopCount(void)
 {
-	return stop_count;
+	return _stopCount;
 }
 
-int motor_init(void)
+Error Motor_Initialize(void)
 {
-	fake_motor_reset();
-	return 0;
+	FakeMotor_Reset();
+	return Error_None;
 }
 
-int motor_set(int32_t signed_permille)
+Error Motor_Set(int32_t signedPermille)
 {
 	/* Mirror the real chokepoint: clamp to the configured max via the same
 	 * pure resolver, so the fake faithfully enforces the cap. */
-	struct motor_outputs o = motor_resolve(signed_permille, max_duty);
+	MotorOutputs outputs = MotorLogic_Resolve(signedPermille, _maxDutyPermille);
 
-	last_signed = (int32_t)o.in1_permille - (int32_t)o.in2_permille;
-	set_count++;
-	return 0;
+	_lastSigned = (int32_t)outputs.in1Permille - (int32_t)outputs.in2Permille;
+	_setCount++;
+	return Error_None;
 }
 
-int motor_stop(void)
+Error Motor_Stop(void)
 {
-	last_signed = 0;
-	stop_count++;
-	return 0;
+	_lastSigned = 0;
+	_stopCount++;
+	return Error_None;
 }
 
-void motor_set_max_duty(uint16_t max_permille)
+void Motor_SetMaxDuty(uint16_t maxPermille)
 {
-	max_duty = (max_permille > MOTOR_DUTY_MAX) ? MOTOR_DUTY_MAX : max_permille;
+	if (maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
+		maxPermille = MOTOR_DUTY_MAX_PERMILLE;
+	}
+
+	_maxDutyPermille = maxPermille;
 }
 
-uint16_t motor_get_max_duty(void)
+uint16_t Motor_GetMaxDuty(void)
 {
-	return max_duty;
+	return _maxDutyPermille;
 }

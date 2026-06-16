@@ -1,4 +1,7 @@
-#include <errno.h>
+/**
+ * @file motor.c
+ * @brief H-bridge DC motor driver implementation over two PWM channels.
+ */
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/pwm.h>
@@ -6,71 +9,101 @@
 #include "motor.h"
 #include "motor_logic.h"
 
-/* pwm_led0 -> H-bridge IN1 (forward), pwm_led1 -> H-bridge IN2 (reverse). */
-static const struct pwm_dt_spec in1 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led0));
-static const struct pwm_dt_spec in2 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led1));
+/** @brief pwm_led0 -> H-bridge IN1 (forward). */
+static const struct pwm_dt_spec _in1 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led0));
 
-/* Configurable safety cap on duty magnitude; defaults to full scale. */
-static uint16_t motor_max = MOTOR_DUTY_MAX;
+/** @brief pwm_led1 -> H-bridge IN2 (reverse). */
+static const struct pwm_dt_spec _in2 = PWM_DT_SPEC_GET(DT_NODELABEL(pwm_led1));
 
-/* per-mille (0..MOTOR_DUTY_MAX) -> pulse width in ns for a given channel. */
-static uint32_t permille_to_pulse(const struct pwm_dt_spec *spec, uint16_t permille)
-{
-	return (uint32_t)(((uint64_t)spec->period * permille) / MOTOR_DUTY_MAX);
-}
+/** @brief Configurable safety cap on duty magnitude; defaults to full scale. */
+static uint16_t _maxDutyPermille = MOTOR_DUTY_MAX_PERMILLE;
 
-/*
- * Apply resolved outputs. motor_resolve() guarantees at most one channel is
- * nonzero; we still drive the zero-bound channel first so a direction change
- * can never leave both inputs momentarily high (no shoot-through).
+/**
+ * @brief Convert a per-mille duty into a pulse width for a PWM channel.
+ * @param spec The PWM channel specification.
+ * @param permille Duty in per-mille (0..MOTOR_DUTY_MAX_PERMILLE).
+ * @return uint32_t The pulse width in nanoseconds.
  */
-static int apply(struct motor_outputs o)
+static uint32_t Motor_PermilleToPulse(const struct pwm_dt_spec *spec, uint16_t permille)
 {
-	int err;
-
-	if (o.in1_permille == 0U) {
-		err = pwm_set_pulse_dt(&in1, permille_to_pulse(&in1, 0U));
-		if (err) {
-			return err;
-		}
-		return pwm_set_pulse_dt(&in2, permille_to_pulse(&in2, o.in2_permille));
-	}
-
-	err = pwm_set_pulse_dt(&in2, permille_to_pulse(&in2, 0U));
-	if (err) {
-		return err;
-	}
-	return pwm_set_pulse_dt(&in1, permille_to_pulse(&in1, o.in1_permille));
+	return (uint32_t)(((uint64_t)spec->period * permille) / MOTOR_DUTY_MAX_PERMILLE);
 }
 
-int motor_init(void)
+/**
+ * @brief Apply resolved outputs to the H-bridge.
+ *
+ * MotorLogic_Resolve() guarantees at most one channel is nonzero; the
+ * zero-bound channel is driven first so a direction change can never leave
+ * both inputs momentarily high (no shoot-through).
+ *
+ * @param outputs The per-channel duties to apply.
+ * @return Error_None on success, Error_Hardware on a PWM driver failure.
+ */
+static Error Motor_Apply(MotorOutputs outputs)
 {
-	motor_max = MOTOR_DUTY_MAX;
+	const struct pwm_dt_spec *firstSpec = NULL;
+	const struct pwm_dt_spec *secondSpec = NULL;
+	uint16_t secondPermille = 0U;
 
-	if (!pwm_is_ready_dt(&in1) || !pwm_is_ready_dt(&in2)) {
-		return -ENODEV;
+	if (outputs.in1Permille == 0U) {
+		firstSpec = &_in1;
+		secondSpec = &_in2;
+		secondPermille = outputs.in2Permille;
+	}
+	else {
+		firstSpec = &_in2;
+		secondSpec = &_in1;
+		secondPermille = outputs.in1Permille;
+	}
+
+	int firstResult = pwm_set_pulse_dt(firstSpec, Motor_PermilleToPulse(firstSpec, 0U));
+
+	if (firstResult != 0) {
+		return Error_Hardware;
+	}
+
+	int secondResult =
+		pwm_set_pulse_dt(secondSpec, Motor_PermilleToPulse(secondSpec, secondPermille));
+
+	if (secondResult != 0) {
+		return Error_Hardware;
+	}
+
+	return Error_None;
+}
+
+Error Motor_Initialize(void)
+{
+	_maxDutyPermille = MOTOR_DUTY_MAX_PERMILLE;
+
+	if (!pwm_is_ready_dt(&_in1) || !pwm_is_ready_dt(&_in2)) {
+		return Error_NotReady;
 	}
 
 	/* Safe default: stopped before anything else runs. */
-	return motor_stop();
+	return Motor_Stop();
 }
 
-int motor_set(int32_t signed_permille)
+Error Motor_Set(int32_t signedPermille)
 {
-	return apply(motor_resolve(signed_permille, motor_max));
+	return Motor_Apply(MotorLogic_Resolve(signedPermille, _maxDutyPermille));
 }
 
-int motor_stop(void)
+Error Motor_Stop(void)
 {
-	return apply(motor_resolve(0, motor_max));
+	return Motor_Apply(MotorLogic_Resolve(0, _maxDutyPermille));
 }
 
-void motor_set_max_duty(uint16_t max_permille)
+void Motor_SetMaxDuty(uint16_t maxPermille)
 {
-	motor_max = (max_permille > MOTOR_DUTY_MAX) ? MOTOR_DUTY_MAX : max_permille;
+	if (maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
+		maxPermille = MOTOR_DUTY_MAX_PERMILLE;
+	}
+
+	_maxDutyPermille = maxPermille;
 }
 
-uint16_t motor_get_max_duty(void)
+uint16_t Motor_GetMaxDuty(void)
 {
-	return motor_max;
+	return _maxDutyPermille;
 }
