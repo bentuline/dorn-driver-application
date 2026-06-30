@@ -5,6 +5,10 @@ project(protocol_test)
 
 target_sources(app PRIVATE
 	src/main.c
-	${CMAKE_CURRENT_SOURCE_DIR}/../../src/protocol.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/protocol/dorn-protocol.c
 )
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+target_include_directories(app PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/error
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/protocol
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/motor
+)

@@ -9,18 +9,18 @@
 /**
  * @brief Status returned by functions that can fail.
  *
- * Error_None is 0 so success is falsy and the trailing ERROR_COUNT bounds the
+ * DornError_None is 0 so success is falsy and the trailing DORN_ERROR_COUNT bounds the
  * range for iteration/validation.
  */
 typedef enum {
 
-	Error_None = 0,
-	Error_NotReady,
-	Error_Hardware,
-	Error_BadParameter,
-	Error_NoMemory,
-	ERROR_COUNT
+	DornError_None = 0,
+	DornError_NotReady,
+	DornError_Hardware,
+	DornError_BadParameter,
+	DornError_NoMemory,
+	DORN_ERROR_COUNT
 
-} Error;
+} DornError;
 
 #endif /* DORN_ERROR_H */

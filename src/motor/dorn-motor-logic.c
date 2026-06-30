@@ -1,13 +1,13 @@
 /**
- * @file motor_logic.c
+ * @file dorn-motor-logic.c
  * @brief Implementation of the pure H-bridge resolver.
  */
 
-#include "motor_logic.h"
+#include "dorn-motor-logic.h"
 
-MotorOutputs MotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille)
+DornMotorOutputs DornMotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille)
 {
-	MotorOutputs outputs = {0U, 0U};
+	DornMotorOutputs outputs = {0U, 0U};
 
 	if (maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
 		maxPermille = MOTOR_DUTY_MAX_PERMILLE;

@@ -7,7 +7,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "protocol.h"
+#include "dorn-protocol.h"
 
 ZTEST_SUITE(protocol, NULL, NULL, NULL, NULL, NULL);
 
@@ -19,7 +19,7 @@ ZTEST(protocol, test_decode_set_duty_ok)
 	const uint8_t buffer[] = {0x01, 0xEE, 0x02};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.opcode, DornOpcode_SetDuty);
 	zassert_equal(command.setDuty.dutyPermille, 750);
 }
@@ -29,7 +29,7 @@ ZTEST(protocol, test_decode_set_duty_wrong_length)
 	const uint8_t buffer[] = {0x01, 0xEE}; /* missing a byte */
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 ZTEST(protocol, test_decode_set_duty_out_of_range)
@@ -38,7 +38,7 @@ ZTEST(protocol, test_decode_set_duty_out_of_range)
 	const uint8_t buffer[] = {0x01, 0xE9, 0x03};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 /* ---- decode: Run --------------------------------------------------------- */
@@ -49,7 +49,7 @@ ZTEST(protocol, test_decode_run_forward_ok)
 	const uint8_t buffer[] = {0x02, 0x01, 0xF4, 0x01};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.opcode, DornOpcode_Run);
 	zassert_equal(command.run.dir, 1);
 	zassert_equal(command.run.durationMs, 500);
@@ -61,7 +61,7 @@ ZTEST(protocol, test_decode_run_reverse_ok)
 	const uint8_t buffer[] = {0x02, 0xFF, 0x00, 0x00};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.run.dir, -1);
 	zassert_equal(command.run.durationMs, 0);
 }
@@ -72,7 +72,7 @@ ZTEST(protocol, test_decode_run_bad_direction)
 	const uint8_t buffer[] = {0x02, 0x02, 0x00, 0x00};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 ZTEST(protocol, test_decode_run_wrong_length)
@@ -80,7 +80,7 @@ ZTEST(protocol, test_decode_run_wrong_length)
 	const uint8_t buffer[] = {0x02, 0x01, 0xF4}; /* missing high byte of duration */
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 /* ---- decode: Stop / GetStatus (no payload) ------------------------------- */
@@ -90,7 +90,7 @@ ZTEST(protocol, test_decode_stop_ok)
 	const uint8_t buffer[] = {0x03};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.opcode, DornOpcode_Stop);
 }
 
@@ -99,7 +99,7 @@ ZTEST(protocol, test_decode_stop_rejects_payload)
 	const uint8_t buffer[] = {0x03, 0x00}; /* STOP takes no payload */
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 ZTEST(protocol, test_decode_get_status_ok)
@@ -107,7 +107,7 @@ ZTEST(protocol, test_decode_get_status_ok)
 	const uint8_t buffer[] = {0x05};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.opcode, DornOpcode_GetStatus);
 }
 
@@ -118,7 +118,7 @@ ZTEST(protocol, test_decode_set_max_duty_ok)
 	const uint8_t buffer[] = {0x04, 0xE8, 0x03}; /* 1000 */
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.setMaxDuty.maxPermille, 1000);
 }
 
@@ -127,7 +127,7 @@ ZTEST(protocol, test_decode_set_max_duty_out_of_range)
 	const uint8_t buffer[] = {0x04, 0xE9, 0x03}; /* 1001 */
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadParam);
 }
 
 /* ---- decode: MoveDistance (reserved; decodes, support decided upstream) --- */
@@ -138,7 +138,7 @@ ZTEST(protocol, test_decode_move_distance_parses)
 	const uint8_t buffer[] = {0x10, 0x18, 0xFC, 0xFF, 0xFF};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_Ok);
 	zassert_equal(command.opcode, DornOpcode_MoveDistance);
 	zassert_equal(command.moveDistance.distance, -1000);
 }
@@ -150,21 +150,21 @@ ZTEST(protocol, test_decode_unknown_opcode)
 	const uint8_t buffer[] = {0x7F};
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadOpcode);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), &command), DornStatus_BadOpcode);
 }
 
 ZTEST(protocol, test_decode_empty_buffer)
 {
 	DornCommand command = {0};
 
-	zassert_equal(Protocol_Decode(NULL, 0, &command), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(NULL, 0, &command), DornStatus_BadParam);
 }
 
 ZTEST(protocol, test_decode_null_output_rejected)
 {
 	const uint8_t buffer[] = {0x03};
 
-	zassert_equal(Protocol_Decode(buffer, sizeof(buffer), NULL), DornStatus_BadParam);
+	zassert_equal(DornProtocol_Decode(buffer, sizeof(buffer), NULL), DornStatus_BadParam);
 }
 
 /* ---- encode -------------------------------------------------------------- */
@@ -179,8 +179,8 @@ ZTEST(protocol, test_encode_simple_response)
 	uint8_t buffer[PROTOCOL_RESPONSE_MAX_BYTES];
 	size_t length = 0;
 
-	zassert_equal(Protocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
-		      Error_None);
+	zassert_equal(DornProtocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
+		      DornError_None);
 	zassert_equal(length, 2);
 	zassert_equal(buffer[0], DornStatus_Ok);
 	zassert_equal(buffer[1], DornOpcode_Stop);
@@ -203,8 +203,8 @@ ZTEST(protocol, test_encode_status_snapshot)
 	uint8_t buffer[PROTOCOL_RESPONSE_MAX_BYTES];
 	size_t length = 0;
 
-	zassert_equal(Protocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
-		      Error_None);
+	zassert_equal(DornProtocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
+		      DornError_None);
 	zassert_equal(length, PROTOCOL_RESPONSE_MAX_BYTES);
 	zassert_equal(buffer[0], DornStatus_Ok);
 	zassert_equal(buffer[1], DornOpcode_GetStatus);
@@ -225,8 +225,8 @@ ZTEST(protocol, test_encode_buffer_too_small)
 	uint8_t buffer[3]; /* too small for a 10-byte snapshot response */
 	size_t length = 0;
 
-	zassert_equal(Protocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
-		      Error_NoMemory);
+	zassert_equal(DornProtocol_EncodeResponse(&response, buffer, sizeof(buffer), &length),
+		      DornError_NoMemory);
 }
 
 ZTEST(protocol, test_encode_null_args_rejected)
@@ -235,10 +235,10 @@ ZTEST(protocol, test_encode_null_args_rejected)
 	uint8_t buffer[PROTOCOL_RESPONSE_MAX_BYTES];
 	size_t length = 0;
 
-	zassert_equal(Protocol_EncodeResponse(NULL, buffer, sizeof(buffer), &length),
-		      Error_BadParameter);
-	zassert_equal(Protocol_EncodeResponse(&response, NULL, sizeof(buffer), &length),
-		      Error_BadParameter);
-	zassert_equal(Protocol_EncodeResponse(&response, buffer, sizeof(buffer), NULL),
-		      Error_BadParameter);
+	zassert_equal(DornProtocol_EncodeResponse(NULL, buffer, sizeof(buffer), &length),
+		      DornError_BadParameter);
+	zassert_equal(DornProtocol_EncodeResponse(&response, NULL, sizeof(buffer), &length),
+		      DornError_BadParameter);
+	zassert_equal(DornProtocol_EncodeResponse(&response, buffer, sizeof(buffer), NULL),
+		      DornError_BadParameter);
 }

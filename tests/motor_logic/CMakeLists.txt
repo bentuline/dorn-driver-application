@@ -6,6 +6,6 @@ project(motor_logic_test)
 # Unit-test the pure H-bridge resolver from the application sources.
 target_sources(app PRIVATE
 	src/main.c
-	${CMAKE_CURRENT_SOURCE_DIR}/../../src/motor_logic.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/motor/dorn-motor-logic.c
 )
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/motor)

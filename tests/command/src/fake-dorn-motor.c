@@ -1,11 +1,11 @@
 /**
- * @file fake_motor.c
+ * @file fake-dorn-motor.c
  * @brief Implementation of the motor test double.
  */
 
-#include "motor.h"
-#include "motor_logic.h"
-#include "fake_motor.h"
+#include "dorn-motor.h"
+#include "dorn-motor-logic.h"
+#include "fake-dorn-motor.h"
 
 static int32_t _lastSigned = 0;
 static int _setCount = 0;
@@ -35,31 +35,31 @@ int FakeMotor_StopCount(void)
 	return _stopCount;
 }
 
-Error Motor_Initialize(void)
+DornError DornMotor_Initialize(void)
 {
 	FakeMotor_Reset();
-	return Error_None;
+	return DornError_None;
 }
 
-Error Motor_Set(int32_t signedPermille)
+DornError DornMotor_Set(int32_t signedPermille)
 {
 	/* Mirror the real chokepoint: clamp to the configured max via the same
 	 * pure resolver, so the fake faithfully enforces the cap. */
-	MotorOutputs outputs = MotorLogic_Resolve(signedPermille, _maxDutyPermille);
+	DornMotorOutputs outputs = DornMotorLogic_Resolve(signedPermille, _maxDutyPermille);
 
 	_lastSigned = (int32_t)outputs.in1Permille - (int32_t)outputs.in2Permille;
 	_setCount++;
-	return Error_None;
+	return DornError_None;
 }
 
-Error Motor_Stop(void)
+DornError DornMotor_Stop(void)
 {
 	_lastSigned = 0;
 	_stopCount++;
-	return Error_None;
+	return DornError_None;
 }
 
-void Motor_SetMaxDuty(uint16_t maxPermille)
+void DornMotor_SetMaxDuty(uint16_t maxPermille)
 {
 	if (maxPermille > MOTOR_DUTY_MAX_PERMILLE) {
 		maxPermille = MOTOR_DUTY_MAX_PERMILLE;
@@ -68,7 +68,7 @@ void Motor_SetMaxDuty(uint16_t maxPermille)
 	_maxDutyPermille = maxPermille;
 }
 
-uint16_t Motor_GetMaxDuty(void)
+uint16_t DornMotor_GetMaxDuty(void)
 {
 	return _maxDutyPermille;
 }

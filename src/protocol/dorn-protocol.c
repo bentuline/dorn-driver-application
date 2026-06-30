@@ -1,12 +1,12 @@
 /**
- * @file protocol.c
+ * @file dorn-protocol.c
  * @brief Implementation of the dorn binary protocol codec.
  */
 
 #include <zephyr/sys/byteorder.h>
 
-#include "protocol.h"
-#include "motor_logic.h" /* MOTOR_DUTY_MAX_PERMILLE */
+#include "dorn-protocol.h"
+#include "dorn-motor-logic.h" /* MOTOR_DUTY_MAX_PERMILLE */
 
 /** @brief Request lengths in bytes (opcode + payload). */
 #define PROTOCOL_LENGTH_OPCODE_ONLY   1U
@@ -34,7 +34,7 @@
 #define PROTOCOL_DIRECTION_MIN (-1)
 #define PROTOCOL_DIRECTION_MAX (1)
 
-DornStatus Protocol_Decode(const uint8_t *buffer,
+DornStatus DornProtocol_Decode(const uint8_t *buffer,
 	size_t length,
 	DornCommand *command)
 {
@@ -124,20 +124,20 @@ DornStatus Protocol_Decode(const uint8_t *buffer,
 	}
 }
 
-Error Protocol_EncodeResponse(const DornResponse *response,
+DornError DornProtocol_EncodeResponse(const DornResponse *response,
 	uint8_t *buffer,
 	size_t capacity,
 	size_t *length)
 {
 	if (response == NULL || buffer == NULL || length == NULL) {
-		return Error_BadParameter;
+		return DornError_BadParameter;
 	}
 
 	size_t needed = response->hasSnapshot ? PROTOCOL_RESPONSE_MAX_BYTES
 					      : PROTOCOL_LENGTH_RESPONSE_HEADER;
 
 	if (capacity < needed) {
-		return Error_NoMemory;
+		return DornError_NoMemory;
 	}
 
 	buffer[PROTOCOL_OFFSET_STATUS] = response->status;
@@ -154,5 +154,5 @@ Error Protocol_EncodeResponse(const DornResponse *response,
 	}
 
 	*length = needed;
-	return Error_None;
+	return DornError_None;
 }

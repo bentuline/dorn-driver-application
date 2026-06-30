@@ -1,5 +1,5 @@
 /**
- * @file motor_logic.h
+ * @file dorn-motor-logic.h
  * @brief Pure H-bridge control logic for the dorn motor driver.
  *
  * This translation unit has no Zephyr or hardware dependencies so it can be
@@ -9,8 +9,8 @@
  * (no shoot-through).
  */
 
-#ifndef MOTOR_LOGIC_H
-#define MOTOR_LOGIC_H
+#ifndef DORN_MOTOR_LOGIC_H
+#define DORN_MOTOR_LOGIC_H
 
 #include <stdint.h>
 
@@ -25,7 +25,7 @@
 typedef struct {
 	uint16_t in1Permille; /**< forward input duty */
 	uint16_t in2Permille; /**< reverse input duty */
-} MotorOutputs;
+} DornMotorOutputs;
 
 /**
  * @brief Resolve a signed speed request into per-channel H-bridge duties.
@@ -37,8 +37,8 @@ typedef struct {
  *
  * @param signedPermille Signed duty request in per-mille.
  * @param maxPermille Maximum allowed duty magnitude in per-mille.
- * @return MotorOutputs The resolved per-channel duties.
+ * @return DornMotorOutputs The resolved per-channel duties.
  */
-MotorOutputs MotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille);
+DornMotorOutputs DornMotorLogic_Resolve(int32_t signedPermille, uint16_t maxPermille);
 
-#endif /* MOTOR_LOGIC_H */
+#endif /* DORN_MOTOR_LOGIC_H */

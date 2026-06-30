@@ -1,5 +1,5 @@
 /**
- * @file protocol.h
+ * @file dorn-protocol.h
  * @brief dorn binary command protocol (pure codec).
  *
  * Wire format (little-endian):
@@ -11,8 +11,8 @@
  * action does (and whether it is supported) belongs to the command layer.
  */
 
-#ifndef PROTOCOL_H
-#define PROTOCOL_H
+#ifndef DORN_PROTOCOL_H
+#define DORN_PROTOCOL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -95,7 +95,7 @@ typedef struct {
  *         DornStatus_BadParam for an empty buffer, wrong length, out-of-range
  *         field, or a NULL output pointer.
  */
-DornStatus Protocol_Decode(const uint8_t *buffer,
+DornStatus DornProtocol_Decode(const uint8_t *buffer,
 	size_t length,
 	DornCommand *command);
 
@@ -105,12 +105,12 @@ DornStatus Protocol_Decode(const uint8_t *buffer,
  * @param buffer Destination buffer (must not be NULL).
  * @param capacity Size of @p buffer in bytes.
  * @param length Output number of bytes written (must not be NULL).
- * @return Error_None on success, Error_NoMemory if the buffer is too small,
- *         Error_BadParameter on a NULL argument.
+ * @return DornError_None on success, DornError_NoMemory if the buffer is too small,
+ *         DornError_BadParameter on a NULL argument.
  */
-Error Protocol_EncodeResponse(const DornResponse *response,
+DornError DornProtocol_EncodeResponse(const DornResponse *response,
 	uint8_t *buffer,
 	size_t capacity,
 	size_t *length);
 
-#endif /* PROTOCOL_H */
+#endif /* DORN_PROTOCOL_H */

@@ -8,15 +8,15 @@
 
 #include <zephyr/ztest.h>
 
-#include "command.h"
-#include "motor_logic.h"
-#include "protocol.h"
-#include "fake_motor.h"
+#include "dorn-command.h"
+#include "dorn-motor-logic.h"
+#include "dorn-protocol.h"
+#include "fake-dorn-motor.h"
 
 static void CommandTest_Before(void *fixture)
 {
 	(void)fixture;
-	(void)Command_Initialize(); /* resets config + run timer; calls Motor_Initialize() */
+	(void)DornCommand_Initialize(); /* resets config + run timer; calls DornMotor_Initialize() */
 	FakeMotor_Reset();          /* clear counters after init */
 }
 
@@ -28,7 +28,7 @@ static void CommandTest_Process(const uint8_t *request,
 	size_t length,
 	DornResponse *response)
 {
-	(void)Command_Process(request, length, response);
+	(void)DornCommand_Process(request, length, response);
 }
 
 static DornStatusSnapshot CommandTest_GetStatus(void)
@@ -36,7 +36,7 @@ static DornStatusSnapshot CommandTest_GetStatus(void)
 	const uint8_t request[] = {DornOpcode_GetStatus};
 	DornResponse response = {0};
 
-	(void)Command_Process(request, sizeof(request), &response);
+	(void)DornCommand_Process(request, sizeof(request), &response);
 	zassert_true(response.hasSnapshot, "GET_STATUS must return a snapshot");
 	return response.snapshot;
 }
@@ -200,7 +200,7 @@ ZTEST(command, test_null_response_rejected)
 {
 	const uint8_t request[] = {DornOpcode_Stop};
 
-	zassert_equal(Command_Process(request, sizeof(request), NULL), Error_BadParameter);
+	zassert_equal(DornCommand_Process(request, sizeof(request), NULL), DornError_BadParameter);
 }
 
 ZTEST(command, test_command_stop_halts_and_cancels_timer)
@@ -213,7 +213,7 @@ ZTEST(command, test_command_stop_halts_and_cancels_timer)
 
 	CommandTest_Process(run, sizeof(run), &response);
 
-	(void)Command_Stop();
+	(void)DornCommand_Stop();
 
 	zassert_equal(CommandTest_GetStatus().runningDir, 0, "command_stop must stop immediately");
 	zassert_equal(FakeMotor_LastSigned(), 0, "motor must be left at zero");

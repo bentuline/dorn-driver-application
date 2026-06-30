@@ -1,5 +1,5 @@
 /**
- * @file command.h
+ * @file dorn-command.h
  * @brief dorn command dispatch.
  *
  * Bridges the wire protocol to the motor: decodes a request, performs the
@@ -8,20 +8,20 @@
  * encoder lands.
  */
 
-#ifndef COMMAND_H
-#define COMMAND_H
+#ifndef DORN_COMMAND_H
+#define DORN_COMMAND_H
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "dorn-error.h"
-#include "protocol.h"
+#include "dorn-protocol.h"
 
 /**
  * @brief Initialise dispatch state (config defaults, run timer, persistence).
- * @return Error_None on success, otherwise a motor initialisation error.
+ * @return DornError_None on success, otherwise a motor initialisation error.
  */
-Error Command_Initialize(void);
+DornError DornCommand_Initialize(void);
 
 /**
  * @brief Decode and execute a raw request, producing a response.
@@ -32,9 +32,9 @@ Error Command_Initialize(void);
  * @param request The raw request bytes (may be NULL only if requestLength 0).
  * @param requestLength Number of request bytes.
  * @param response Output response (must not be NULL).
- * @return Error_None on success, Error_BadParameter if @p response is NULL.
+ * @return DornError_None on success, DornError_BadParameter if @p response is NULL.
  */
-Error Command_Process(const uint8_t *request,
+DornError DornCommand_Process(const uint8_t *request,
 	size_t requestLength,
 	DornResponse *response);
 
@@ -43,8 +43,8 @@ Error Command_Process(const uint8_t *request,
  *
  * Safe to call from connection callbacks; used as the BLE-disconnect failsafe.
  *
- * @return Error_None on success, Error_Hardware on a motor failure.
+ * @return DornError_None on success, DornError_Hardware on a motor failure.
  */
-Error Command_Stop(void);
+DornError DornCommand_Stop(void);
 
-#endif /* COMMAND_H */
+#endif /* DORN_COMMAND_H */
